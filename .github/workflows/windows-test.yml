@@ -1,0 +1,53 @@
+name: windows-test
+
+# Builds only the Windows app, for trying a change before cutting a release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label baked into the binary"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: read
+
+env:
+  WAILS_VERSION: "v2.17.2"
+
+jobs:
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+
+      - name: Build
+        shell: bash
+        run: |
+          wails build -clean -platform windows/amd64 \
+            -ldflags "-s -w -X main.version=${{ inputs.version }}"
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cd build/bin
+          # Windows runners have no zip on PATH; System32 bsdtar writes zip via -a.
+          /c/Windows/System32/tar.exe -a -cf \
+            "$GITHUB_WORKSPACE/dist/nettools-${{ inputs.version }}-windows-amd64.zip" \
+            nettools.exe
+          ls -lh "$GITHUB_WORKSPACE/dist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nettools-windows-amd64
+          path: dist/*
+          if-no-files-found: error
