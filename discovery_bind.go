@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"nettools/internal/i18n"
 	"nettools/internal/netx"
 )
 
@@ -13,6 +14,7 @@ type DiscoveryRequest struct {
 	Workers   int    `json:"workers"`
 	PingCount int    `json:"pingCount"`
 	TimeoutMs int    `json:"timeoutMs"`
+	Lang      string `json:"lang"`
 }
 
 // Subnets reports how many /24 networks the given CIDR expands to, so the UI
@@ -28,8 +30,9 @@ func (a *App) Subnets(cidr string) (int, error) {
 // StartDiscovery launches the ICMP scan. Results stream on "discovery:result",
 // progress on "discovery:progress" and completion on "discovery:done".
 func (a *App) StartDiscovery(req DiscoveryRequest) error {
+	ui := i18n.UITexts(i18n.Parse(req.Lang))
 	if strings.TrimSpace(req.Network) == "" {
-		return fmt.Errorf("informe a rede em CIDR (ex.: 10.0.0.0/22)")
+		return fmt.Errorf("%s", ui.ErrNoNetwork)
 	}
 	subnets, err := netx.Split24(req.Network)
 	if err != nil {
@@ -68,19 +71,21 @@ type TCPRequest struct {
 	IntervalMs int    `json:"intervalMs"`
 	TimeoutMs  int    `json:"timeoutMs"`
 	Workers    int    `json:"workers"`
+	Lang       string `json:"lang"`
 }
 
 // StartTCPPing launches the TCP ping. Attempts stream on "tcp:attempt",
 // per-pair summaries on "tcp:summary", progress on "tcp:progress" and
 // completion on "tcp:done".
 func (a *App) StartTCPPing(req TCPRequest) error {
+	ui := i18n.UITexts(i18n.Parse(req.Lang))
 	hosts := netx.ParseHosts(req.Hosts)
 	if len(hosts) == 0 {
-		return fmt.Errorf("informe ao menos um host")
+		return fmt.Errorf("%s", ui.ErrNoHosts)
 	}
 	ports := netx.ParsePorts(req.Ports)
 	if len(ports) == 0 {
-		return fmt.Errorf("informe ao menos uma porta")
+		return fmt.Errorf("%s", ui.ErrNoPorts)
 	}
 	ctx, release := a.setRun(&a.tcp)
 

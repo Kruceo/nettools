@@ -37,53 +37,10 @@ jobs:
         run: go vet ./...
       - name: gofmt
         run: |
-          out=$(gofmt -l cmd internal *.go)
+          out=$(gofmt -l internal *.go)
           if [ -n "$out" ]; then echo "files missing gofmt:"; echo "$out"; exit 1; fi
       - name: go test
         run: go test ./... -race -count=1
-
-  cli:
-    name: Static CLI (${{ matrix.goos }}/${{ matrix.goarch }})
-    needs: test
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { goos: darwin,  goarch: arm64 }
-          - { goos: linux,   goarch: amd64 }
-          - { goos: windows, goarch: amd64 }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Build (CGO_ENABLED=0)
-        env:
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: "0"
-        run: |
-          version="${VERSION_TAG}"
-          [[ "$version" == v* ]] || version="0.0.0-${GITHUB_SHA::7}"
-          ext=""
-          [ "$GOOS" = "windows" ] && ext=".exe"
-          out="nettools-${version}-${GOOS}-${GOARCH}${ext}"
-          go build -trimpath -ldflags "-s -w -X main.version=${version}" \
-            -o "dist/$out" ./cmd/nettools-cli
-          file "dist/$out"
-
-      - name: Smoke test
-        if: matrix.goos == 'linux'
-        run: ./dist/nettools-* help
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cli-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*
-          if-no-files-found: error
 
   gui:
     name: Desktop app (${{ matrix.goos }}/${{ matrix.goarch }})
@@ -117,32 +74,22 @@ jobs:
         run: wails doctor
         continue-on-error: true
 
-      - name: Build app (+ CLI)
+      - name: Build the app
         shell: bash
         run: |
           version="${VERSION_TAG}"
           [[ "$version" == v* ]] || version="0.0.0-${GITHUB_SHA::7}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-          cli="nettools-cli"
-          [ "${{ matrix.goos }}" = "windows" ] && cli="nettools-cli.exe"
-
-          # CLI: static, no cgo, for the runner's own platform.
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${version}" \
-            -o "build/cli-tmp/${cli}" ./cmd/nettools-cli
-
-          # GUI: WebKitGTK 4.1 on Ubuntu 24.04+ (4.0 is gone).
+          # WebKitGTK 4.1 on Ubuntu 24.04+ (4.0 is gone).
           tags=""
           [ "${{ matrix.goos }}" = "linux" ] && tags="-tags webkit2_41"
           wails build -clean -platform "${{ matrix.goos }}/${{ matrix.goarch }}" \
-            $tags -ldflags "-s -w"
+            $tags -ldflags "-s -w -X main.version=${version}"
 
       - name: Package
         shell: bash
-        run: |
-          mkdir -p build/bin
-          cp build/cli-tmp/* build/bin/
-          bash scripts/package.sh "$VERSION"
+        run: bash scripts/package.sh "$VERSION"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -153,7 +100,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(inputs.tag || '', 'v')
-    needs: [cli, gui]
+    needs: [gui]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

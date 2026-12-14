@@ -1,0 +1,216 @@
+// Translation catalog for the UI. The Go backend keeps its own copy for the
+// diagnostic report, dialogs and errors (see internal/i18n).
+
+const I18N = {
+  supported: ["en-US", "pt-BR"],
+  names: { "en-US": "English (US)", "pt-BR": "Português (Brasil)" },
+  lang: "en-US",
+  dict: {},
+  strings: {
+    "en-US": {
+      "tabs.tcp": "TCP Ping",
+      "tabs.mtr": "MTR",
+      "tabs.icmp": "ICMP Discovery",
+      "tabs.diag": "Diagnostics",
+
+      "common.start": "Start",
+      "common.run": "Run",
+      "common.cancel": "Cancel",
+      "common.export": "Export CSV",
+      "common.save": "Save report",
+      "common.clear": "Clear",
+      "common.ready": "Ready",
+      "common.starting": "Starting…",
+      "common.running": "Running…",
+      "common.completed": "Completed",
+
+      "tcp.hosts": "Hosts <em>(comma separated)</em>",
+      "tcp.ports": "Ports <em>(comma separated)</em>",
+      "tcp.attempts": "Attempts",
+      "tcp.interval": "Interval (s)",
+      "tcp.timeout": "Timeout (s)",
+      "tcp.workers": "Concurrency",
+      "tcp.logTitle": "Attempt log",
+      "tcp.summaryTitle": "Summary per host:port",
+      "tcp.colHost": "Host",
+      "tcp.colPort": "Port",
+      "tcp.colSent": "Sent",
+      "tcp.colRecv": "Recv",
+      "tcp.colLoss": "Loss",
+      "tcp.colMin": "Min",
+      "tcp.colAvg": "Avg",
+      "tcp.colMax": "Max",
+      "tcp.colError": "Last error",
+      "tcp.finished": "TCP ping finished.",
+
+      "mtr.target": "Target <em>domain or IP</em>",
+      "mtr.cycles": "Cycles",
+      "mtr.maxHop": "Max hops",
+      "mtr.rawTitle": "Raw output",
+      "mtr.hopsTitle": "Hops",
+      "mtr.colHop": "Hop",
+      "mtr.colHost": "Host",
+      "mtr.colLoss": "Loss",
+      "mtr.colSent": "Sent",
+      "mtr.colLast": "Last",
+      "mtr.colAvg": "Avg",
+      "mtr.colBest": "Best",
+      "mtr.colWorst": "Worst",
+      "mtr.finished": "Trace finished.",
+      "mtr.noHops": "No hop could be resolved — check the raw output.",
+
+      "icmp.network": "Network (CIDR) <em>e.g. 10.0.0.0/22</em>",
+      "icmp.workers": "Concurrency",
+      "icmp.count": "Packets/IP",
+      "icmp.timeout": "Timeout (ms)",
+      "icmp.resultsTitle": "Results per /24",
+      "icmp.logTitle": "Log",
+      "icmp.colSubnet": "Subnet",
+      "icmp.colStatus": "Status",
+      "icmp.colFound": "Found IP",
+      "icmp.colTries": "Tries",
+      "icmp.colLoss": "Loss",
+      "icmp.finished": "Scan finished.",
+      "icmp.scanning": "Scanning %s /24 subnet(s) from %s",
+
+      "diag.target": "Target <em>domain, IP or host:port</em>",
+      "diag.ping": "ICMP packets",
+      "diag.tcp": "TCP attempts",
+      "diag.ports": "Tests/port",
+      "diag.timeout": "Timeout (s)",
+      "diag.saved": "Report saved to %s",
+
+      "msg.error": "Error: %s",
+      "msg.errorPrefix": "ERROR",
+      "msg.attempts": "%s attempts",
+      "msg.subnets": "%s /24",
+      "msg.csvSaved": "Summary saved to %s",
+      "msg.csvSavedGeneric": "CSV saved to %s",
+      "msg.tcpSum": "SUM %s:%d  sent:%d recv:%d loss:%s  rtt(min/avg/max): %s / %s / %s",
+      "msg.lang": "Language",
+    },
+    "pt-BR": {
+      "tabs.tcp": "TCP Ping",
+      "tabs.mtr": "MTR",
+      "tabs.icmp": "Discovery ICMP",
+      "tabs.diag": "Diagnóstico",
+
+      "common.start": "Iniciar",
+      "common.run": "Executar",
+      "common.cancel": "Cancelar",
+      "common.export": "Exportar CSV",
+      "common.save": "Salvar relatório",
+      "common.clear": "Limpar",
+      "common.ready": "Pronto",
+      "common.starting": "Iniciando…",
+      "common.running": "Executando…",
+      "common.completed": "Concluído",
+
+      "tcp.hosts": "Hosts <em>(separados por vírgula)</em>",
+      "tcp.ports": "Portas <em>(separadas por vírgula)</em>",
+      "tcp.attempts": "Tentativas",
+      "tcp.interval": "Intervalo (s)",
+      "tcp.timeout": "Timeout (s)",
+      "tcp.workers": "Concorrência",
+      "tcp.logTitle": "Log de tentativas",
+      "tcp.summaryTitle": "Resumo por host:porta",
+      "tcp.colHost": "Host",
+      "tcp.colPort": "Porta",
+      "tcp.colSent": "Env",
+      "tcp.colRecv": "Recv",
+      "tcp.colLoss": "Perda",
+      "tcp.colMin": "Mín",
+      "tcp.colAvg": "Méd",
+      "tcp.colMax": "Máx",
+      "tcp.colError": "Último erro",
+      "tcp.finished": "TCP ping finalizado.",
+
+      "mtr.target": "Alvo <em>domínio ou IP</em>",
+      "mtr.cycles": "Ciclos",
+      "mtr.maxHop": "Máx. hops",
+      "mtr.rawTitle": "Saída bruta",
+      "mtr.hopsTitle": "Hops",
+      "mtr.colHop": "Hop",
+      "mtr.colHost": "Host",
+      "mtr.colLoss": "Perda",
+      "mtr.colSent": "Env",
+      "mtr.colLast": "Último",
+      "mtr.colAvg": "Méd",
+      "mtr.colBest": "Melhor",
+      "mtr.colWorst": "Pior",
+      "mtr.finished": "Traçado finalizado.",
+      "mtr.noHops": "Nenhum hop resolvido — confira a saída bruta.",
+
+      "icmp.network": "Rede (CIDR) <em>ex.: 10.0.0.0/22</em>",
+      "icmp.workers": "Concorrência",
+      "icmp.count": "Pacotes/IP",
+      "icmp.timeout": "Timeout (ms)",
+      "icmp.resultsTitle": "Resultados por /24",
+      "icmp.logTitle": "Log",
+      "icmp.colSubnet": "Sub-rede",
+      "icmp.colStatus": "Status",
+      "icmp.colFound": "IP encontrado",
+      "icmp.colTries": "Tentativas",
+      "icmp.colLoss": "Perda",
+      "icmp.finished": "Varredura concluída.",
+      "icmp.scanning": "Varrendo %s sub-rede(s) /24 a partir de %s",
+
+      "diag.target": "Alvo <em>domínio, IP ou host:porta</em>",
+      "diag.ping": "Pacotes ICMP",
+      "diag.tcp": "Tentativas TCP",
+      "diag.ports": "Testes/porta",
+      "diag.timeout": "Timeout (s)",
+      "diag.saved": "Relatório salvo em %s",
+
+      "msg.error": "Erro: %s",
+      "msg.errorPrefix": "ERRO",
+      "msg.attempts": "%s tentativas",
+      "msg.subnets": "%s /24",
+      "msg.csvSaved": "Resumo salvo em %s",
+      "msg.csvSavedGeneric": "CSV salvo em %s",
+      "msg.tcpSum": "SUM %s:%d  env:%d recv:%d perda:%s  rtt(min/med/max): %s / %s / %s",
+      "msg.lang": "Idioma",
+    },
+  },
+};
+
+// t returns the string for key, filling %s/%d placeholders in order.
+function t(key, ...args) {
+  const raw = I18N.dict[key] ?? key;
+  let i = 0;
+  return raw.replace(/%[sd]/g, () => (args[i++] ?? ""));
+}
+
+// detectLang picks a stored preference, else the browser language.
+function detectLang() {
+  const saved = localStorage.getItem("nettools.lang");
+  if (saved && I18N.supported.includes(saved)) return saved;
+  const nav = (navigator.language || "en").toLowerCase();
+  return nav.startsWith("pt") ? "pt-BR" : "en-US";
+}
+
+// applyLang swaps every [data-i18n] text and [data-i18n-html] markup, then
+// refreshes the document language and the select itself.
+function applyLang(lang) {
+  if (!I18N.supported.includes(lang)) lang = "en-US";
+  I18N.lang = lang;
+  I18N.dict = I18N.strings[lang];
+  document.documentElement.lang = lang;
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    el.innerHTML = t(el.dataset.i18nHtml);
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPh);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+
+  const select = document.getElementById("langSelect");
+  if (select) select.value = lang;
+  localStorage.setItem("nettools.lang", lang);
+}

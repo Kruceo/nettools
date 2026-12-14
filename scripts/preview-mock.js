@@ -34,11 +34,15 @@
             emit("diag:done");
           })();
         },
-        StartTCPPing: async () => {
+        StartTCPPing: async (req) => {
           (async () => {
-            const hosts = ["8.8.8.8"];
+            const ports = String(req?.ports ?? "443")
+              .split(/[,;\s]+/)
+              .map(Number)
+              .filter((p) => p >= 1 && p <= 65535);
+            const list = ports.length ? ports : [443];
             let done = 0;
-            for (const port of [443]) {
+            for (const port of list) {
               for (let i = 0; i < 4; i++) {
                 await sleep(120);
                 emit("tcp:attempt", {
@@ -49,10 +53,32 @@
                 host: "8.8.8.8", port, sent: 4, recv: 4, loss_pct: 0,
                 min_ms: 11.4, avg_ms: 12.9, max_ms: 14.4, last_error: "",
               });
-              emit("tcp:progress", ++done, 2);
+              emit("tcp:progress", ++done, list.length);
             }
-            emit("tcp:progress", 2, 2);
+            emit("tcp:progress", list.length, list.length);
             emit("tcp:done");
+          })();
+        },
+        StartMTR: async (req) => {
+          (async () => {
+            const lines = [
+              `Start: traceroute -n -q 3 -m ${req?.maxHop ?? 30} ${req?.target ?? "1.1.1.1"}`,
+              " 1  192.168.1.1  1.234 ms  1.111 ms  1.000 ms",
+              " 2  * * *",
+              " 3  10.0.0.1  8.500 ms  9.100 ms  22.400 ms",
+              " 4  1.1.1.1  10.200 ms  10.500 ms  11.000 ms",
+            ];
+            for (const line of lines) {
+              await sleep(220);
+              emit("mtr:line", line);
+            }
+            emit("mtr:tool", "traceroute");
+            emit("mtr:done", [
+              { index: 1, host: "192.168.1.1", loss: 0, sent: 3, last: 1.0, avg: 1.115, best: 1.0, worst: 1.234 },
+              { index: 2, host: "*", loss: 100, sent: 0, last: 0, avg: 0, best: 0, worst: 0 },
+              { index: 3, host: "10.0.0.1", loss: 0, sent: 3, last: 22.4, avg: 13.33, best: 8.5, worst: 22.4 },
+              { index: 4, host: "1.1.1.1", loss: 0, sent: 3, last: 11.0, avg: 10.57, best: 10.2, worst: 11.0 },
+            ], "traceroute");
           })();
         },
         StartDiscovery: async () => {

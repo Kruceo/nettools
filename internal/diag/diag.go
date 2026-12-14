@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nettools/internal/execx"
+	"nettools/internal/i18n"
 	"nettools/internal/netx"
 )
 
@@ -74,57 +75,60 @@ type Options struct {
 	TCPCount   int
 	PortChecks int
 	Timeout    time.Duration
+	Lang       i18n.Lang
 }
 
-// DefaultOptions returns the original tool's parameters.
+// DefaultOptions returns the original tool's parameters in English.
 func DefaultOptions() Options {
 	return Options{
 		PingCount:  PingCount,
 		TCPCount:   20,
 		PortChecks: 10,
 		Timeout:    5 * time.Second,
+		Lang:       i18n.EN,
 	}
 }
 
 // Run executes every diagnostic step for target, streaming into rep.
 func Run(ctx context.Context, rep Reporter, target Target, opt Options) {
+	t := i18n.DiagTexts(opt.Lang)
 	now := time.Now()
-	rep.Section("RELATÓRIO DE DIAGNÓSTICO DE REDE")
-	rep.Line(fmt.Sprintf("Alvo: %s", target.Host))
+	rep.Section(t.SecReport)
+	rep.Line(fmt.Sprintf(t.Target, target.Host))
 	if target.HasPort {
-		rep.Line(fmt.Sprintf("Porta customizada: %d", target.Port))
+		rep.Line(fmt.Sprintf(t.CustomPort, target.Port))
 	}
-	rep.Line("Data/Hora: " + now.Format("02/01/2006 15:04:05"))
-	rep.Line(fmt.Sprintf("Sistema Operacional: %s (%s, %s)", osRelease(), runtime.GOARCH, runtime.Version()))
+	rep.Line(t.DateTime + now.Format(time.DateTime))
+	rep.Line(fmt.Sprintf(t.OS, osRelease(), runtime.GOARCH, runtime.Version()))
 
-	rep.Section("CONFIGURAÇÕES DE REDE DA MÁQUINA")
-	for _, line := range networkConfig(ctx) {
+	rep.Section(t.SecNetwork)
+	for _, line := range networkConfig(ctx, t) {
 		rep.Line(line)
 	}
 
-	rep.Section("SERVIDORES DNS CONFIGURADOS")
-	for _, line := range localDNS(ctx) {
+	rep.Section(t.SecDNS)
+	for _, line := range localDNS(ctx, t) {
 		rep.Line(line)
 	}
 
-	rep.Section("RESOLUÇÃO DNS")
-	resolved := resolveDNS(ctx, target.Host, rep)
+	rep.Section(t.SecResolve)
+	resolved := resolveDNS(ctx, target.Host, t, rep)
 
-	rep.Section("TESTE DE PING (ICMP)")
-	testPing(ctx, target.Host, opt.PingCount, rep)
+	rep.Section(t.SecPing)
+	testPing(ctx, target.Host, opt.PingCount, t, rep)
 
 	if target.HasPort {
-		rep.Section(fmt.Sprintf("TESTE DE CONECTIVIDADE TCP NA PORTA %d", target.Port))
-		testTCPPort(ctx, target.Host, target.Port, resolved, opt, rep)
+		rep.Section(fmt.Sprintf(t.SecTCPPort, target.Port))
+		testTCPPort(ctx, target.Host, target.Port, resolved, opt, t, rep)
 	}
 
-	rep.Section("TRACEROUTE (MTR/TRACEPATH/TRACEROUTE)")
-	traceroute(ctx, target.Host, resolved, rep)
+	rep.Section(t.SecTraceroute)
+	traceroute(ctx, target.Host, resolved, t, rep)
 
-	rep.Section("TESTE DE CONECTIVIDADE (PORTAS PADRÃO)")
-	testDefaultPorts(ctx, target.Host, opt, rep)
+	rep.Section(t.SecStdPorts)
+	testDefaultPorts(ctx, target.Host, opt, t, rep)
 
-	rep.Section("DIAGNÓSTICO CONCLUÍDO")
+	rep.Section(t.SecDone)
 }
 
 func osRelease() string {
@@ -156,7 +160,7 @@ func osRelease() string {
 }
 
 // networkConfig shells out to the platform's interface listing command.
-func networkConfig(ctx context.Context) []string {
+func networkConfig(ctx context.Context, t i18n.Diag) []string {
 	var cmds [][]string
 	switch runtime.GOOS {
 	case "windows":
@@ -172,10 +176,10 @@ func networkConfig(ctx context.Context) []string {
 			return splitLines(res.Output())
 		}
 		if res.Err != nil {
-			return []string{"❌ Erro ao obter configurações de rede: " + res.Err.Error()}
+			return []string{fmt.Sprintf(t.ErrNetworkConfig, res.Err.Error())}
 		}
 	}
-	return []string{"⚠ Não foi possível obter as configurações de rede"}
+	return []string{t.WarnNoNetwork}
 }
 
 func splitLines(s string) []string {
@@ -185,7 +189,7 @@ func splitLines(s string) []string {
 }
 
 // localDNS lists the configured resolvers.
-func localDNS(ctx context.Context) []string {
+func localDNS(ctx context.Context, t i18n.Diag) []string {
 	var servers []string
 	switch runtime.GOOS {
 	case "windows":
@@ -230,13 +234,13 @@ func localDNS(ctx context.Context) []string {
 
 	servers = unique(servers)
 	if len(servers) == 0 {
-		return []string{"⚠ Não foi possível detectar servidores DNS configurados"}
+		return []string{t.WarnNoDNS}
 	}
-	out := []string{"Servidores DNS configurados:"}
+	out := []string{t.DNSConfigured}
 	for _, s := range servers {
-		kind := "IPv4"
+		kind := t.KindIPv4
 		if strings.Contains(s, ":") {
-			kind = "IPv6"
+			kind = t.KindIPv6
 		}
 		out = append(out, fmt.Sprintf("  • %s (%s)", s, kind))
 	}
@@ -245,12 +249,6 @@ func localDNS(ctx context.Context) []string {
 
 func ipTokens(line string) []string {
 	var out []string
-	for _, f := range strings.FieldsFunc(line, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == ',' || r == ':' || r == '(' || r == ')' || r == '.'
-	}) {
-		_ = f
-	}
-	// IPv4 addresses
 	for _, f := range strings.Fields(line) {
 		f = strings.Trim(f, ",.;()[]")
 		if f == "" || f == ":" || f == "::" || f == "0.0.0.0" {
@@ -264,49 +262,49 @@ func ipTokens(line string) []string {
 }
 
 // resolveDNS resolves host through the system resolver and adds reverse lookups.
-func resolveDNS(ctx context.Context, host string, rep Reporter) []string {
+func resolveDNS(ctx context.Context, host string, t i18n.Diag, rep Reporter) []string {
 	ips, err := net.DefaultResolver.LookupHost(ctx, host)
 	if err != nil || len(ips) == 0 {
-		rep.Line("❌ Nenhum IP encontrado para o domínio")
+		rep.Line(t.ErrNoIP)
 		return nil
 	}
 	ips = unique(ips)
-	rep.Line("✓ Domínio resolvido com sucesso")
-	rep.Line(fmt.Sprintf("IPs encontrados: %d", len(ips)))
+	rep.Line(t.ResolvedOK)
+	rep.Line(fmt.Sprintf(t.IPCount, len(ips)))
 	for _, ip := range ips {
-		kind := "IPv4"
+		kind := t.KindIPv4
 		if strings.Contains(ip, ":") {
-			kind = "IPv6"
+			kind = t.KindIPv6
 		}
 		if names, err := net.LookupAddr(ip); err == nil && len(names) > 0 {
-			rep.Line(fmt.Sprintf("  • %s (%s) → %s", ip, kind, strings.TrimSuffix(names[0], ".")))
+			rep.Line(fmt.Sprintf(t.IPWithName, ip, kind, strings.TrimSuffix(names[0], ".")))
 		} else {
-			rep.Line(fmt.Sprintf("  • %s (%s)", ip, kind))
+			rep.Line(fmt.Sprintf(t.IPNoName, ip, kind))
 		}
 	}
 	return ips
 }
 
-func testPing(ctx context.Context, host string, count int, rep Reporter) {
+func testPing(ctx context.Context, host string, count int, t i18n.Diag, rep Reporter) {
 	res := netx.Ping(ctx, host, count, netx.DefaultPingTimeout)
 	if !res.OK {
-		rep.Line("❌ Ping falhou - Host pode estar inacessível ou bloqueando ICMP")
+		rep.Line(t.PingFailed)
 		if strings.TrimSpace(res.Output) != "" {
 			rep.Line(res.Output)
 		}
 		return
 	}
-	rep.Line(fmt.Sprintf("✓ Ping bem-sucedido (%d pacotes)", count))
+	rep.Line(fmt.Sprintf(t.PingOK, count))
 	if mn, avg, mx, ok := netx.ParsePingStats(res.Output); ok {
-		rep.Line(fmt.Sprintf("Tempo mínimo: %.0fms", mn))
-		rep.Line(fmt.Sprintf("Tempo médio: %.0fms", avg))
-		rep.Line(fmt.Sprintf("Tempo máximo: %.0fms", mx))
+		rep.Line(fmt.Sprintf(t.TimeMin, mn))
+		rep.Line(fmt.Sprintf(t.TimeAvg, avg))
+		rep.Line(fmt.Sprintf(t.TimeMax, mx))
 	}
 	if res.PacketLoss != "" {
-		rep.Line("Perda de pacotes: " + res.PacketLoss)
+		rep.Line(fmt.Sprintf(t.PacketLoss, res.PacketLoss))
 	}
 	rep.Line("")
-	rep.Line("Saída completa do ping:")
+	rep.Line(t.FullPingOut)
 	for _, line := range splitLines(res.Output) {
 		rep.Line(line)
 	}
@@ -314,8 +312,8 @@ func testPing(ctx context.Context, host string, count int, rep Reporter) {
 
 // testTCPPort runs opt.TCPCount connects against host:port and, when the name
 // resolved to several addresses, three more per individual IP.
-func testTCPPort(ctx context.Context, host string, port int, resolved []string, opt Options, rep Reporter) {
-	rep.Line(fmt.Sprintf("Executando TCP ping em %s:%d (%d tentativas)...", host, port, opt.TCPCount))
+func testTCPPort(ctx context.Context, host string, port int, resolved []string, opt Options, t i18n.Diag, rep Reporter) {
+	rep.Line(fmt.Sprintf(t.TCPRunning, host, port, opt.TCPCount))
 	var times []float64
 	success := 0
 	for i := 0; i < opt.TCPCount; i++ {
@@ -332,28 +330,28 @@ func testTCPPort(ctx context.Context, host string, port int, resolved []string, 
 			if !a.OK {
 				mark = "✗"
 			}
-			rep.Line(fmt.Sprintf("  Tentativa %d/%d: %s", i+1, opt.TCPCount, mark))
+			rep.Line(fmt.Sprintf(t.AttemptProgress, i+1, opt.TCPCount, mark))
 		}
 	}
 	rep.Line("")
-	rep.Line(fmt.Sprintf("--- Estatísticas de TCP Ping para %s:%d ---", host, port))
-	rep.Line(fmt.Sprintf("Tentativas: %d, Sucesso: %d, Falhas: %d", opt.TCPCount, success, opt.TCPCount-success))
-	rep.Line(fmt.Sprintf("Taxa de sucesso: %.1f%%", 100*float64(success)/float64(opt.TCPCount)))
+	rep.Line(fmt.Sprintf(t.TCPStatsTitle, host, port))
+	rep.Line(fmt.Sprintf(t.TCPCounts, opt.TCPCount, success, opt.TCPCount-success))
+	rep.Line(fmt.Sprintf(t.TCPSuccessRate, 100*float64(success)/float64(opt.TCPCount)))
 	if len(times) > 0 {
 		mn, avg, mx := stats(times)
-		rep.Line(fmt.Sprintf("Tempo mínimo: %.0fms", mn))
-		rep.Line(fmt.Sprintf("Tempo médio: %.0fms", avg))
-		rep.Line(fmt.Sprintf("Tempo máximo: %.0fms", mx))
+		rep.Line(fmt.Sprintf(t.TimeMin, mn))
+		rep.Line(fmt.Sprintf(t.TimeAvg, avg))
+		rep.Line(fmt.Sprintf(t.TimeMax, mx))
 	}
 	if success > 0 {
-		rep.Line(fmt.Sprintf("✓ Porta %d está ACESSÍVEL", port))
+		rep.Line(fmt.Sprintf(t.PortAccessible, port))
 	} else {
-		rep.Line(fmt.Sprintf("❌ Porta %d está INACESSÍVEL ou FILTRADA", port))
+		rep.Line(fmt.Sprintf(t.PortUnreachable, port))
 	}
 
 	if len(resolved) > 1 {
 		rep.Line("")
-		rep.Line("Testando IPs resolvidos individualmente (3 tentativas cada):")
+		rep.Line(t.TestingEachIP)
 		for _, ip := range resolved {
 			var ipTimes []float64
 			okCount := 0
@@ -368,16 +366,16 @@ func testTCPPort(ctx context.Context, host string, port int, resolved []string, 
 			}
 			if len(ipTimes) > 0 {
 				_, avg, _ := stats(ipTimes)
-				rep.Line(fmt.Sprintf("  ✓ %s:%d - %d/3 sucessos (média: %.0fms)", ip, port, okCount, avg))
+				rep.Line(fmt.Sprintf(t.IPOK, ip, port, okCount, avg))
 			} else {
-				rep.Line(fmt.Sprintf("  ✗ %s:%d - INACESSÍVEL", ip, port))
+				rep.Line(fmt.Sprintf(t.IPFAIL, ip, port))
 			}
 		}
 	}
 }
 
 // traceroute tries mtr, then tracepath, then traceroute (tracert on Windows).
-func traceroute(ctx context.Context, host string, resolved []string, rep Reporter) {
+func traceroute(ctx context.Context, host string, resolved []string, t i18n.Diag, rep Reporter) {
 	isIPv6 := strings.Contains(host, ":")
 	for _, ip := range resolved {
 		if strings.Contains(ip, ":") {
@@ -390,55 +388,54 @@ func traceroute(ctx context.Context, host string, resolved []string, rep Reporte
 		if strings.TrimSpace(res.Output()) != "" {
 			rep.Line(strings.TrimSpace(res.Output()))
 		} else if res.Err != nil {
-			rep.Line("❌ Erro ao executar tracert: " + res.Err.Error())
+			rep.Line(fmt.Sprintf(t.TrFailed, "tracert") + " " + res.Err.Error())
 		} else {
-			rep.Line("Nenhuma saída do tracert")
+			rep.Line(fmt.Sprintf(t.TrNoOutput, "tracert"))
 		}
 		return
 	}
 
 	type tool struct {
-		name    string
-		args    []string
-		accepts int // which flag carries the IPv6 switch ("-6")
+		name string
+		args []string
 	}
 	tools := []tool{
-		{"mtr", []string{"-n", "-c", "1", "-r"}, -1},
-		{"tracepath", []string{"-n"}, -1},
-		{"traceroute", []string{"-n", "-m", "15"}, -1},
+		{"mtr", []string{"-n", "-c", "1", "-r"}},
+		{"tracepath", []string{"-n"}},
+		{"traceroute", []string{"-n", "-m", "15"}},
 	}
 	tried := false
-	for _, t := range tools {
-		if !execx.Available(t.name) {
+	for i, tl := range tools {
+		if !execx.Available(tl.name) {
 			continue
 		}
 		tried = true
-		args := append([]string{}, t.args...)
+		args := append([]string{}, tl.args...)
 		if isIPv6 {
 			args = append(args, "-6")
 		}
 		args = append(args, host)
-		res := execx.Run(ctx, 40*time.Second, t.name, args...)
+		res := execx.Run(ctx, 40*time.Second, tl.name, args...)
 		out := strings.TrimSpace(res.Output())
 		// A tool that could not even start (mtr needs privileges, for instance)
 		// writes to stderr; try the next one instead of reporting garbage.
 		if res.Code != 0 || out == "" || looksLikeFailure(out) {
-			if t.name == tools[len(tools)-1].name {
-				rep.Line(fmt.Sprintf("%s falhou ou não retornou saída.", t.name))
+			if i == len(tools)-1 {
+				rep.Line(fmt.Sprintf(t.TrFailed, tl.name))
 				if out != "" {
 					rep.Line(out)
 				}
 			} else {
-				rep.Line(fmt.Sprintf("%s não disponível/sucesso — tentando próximo método...", t.name))
+				rep.Line(fmt.Sprintf(t.TrNotAvailable, tl.name))
 			}
 			continue
 		}
-		rep.Line(t.name + ":")
+		rep.Line(tl.name + ":")
 		rep.Line(out)
 		return
 	}
 	if !tried {
-		rep.Line("❌ Nenhuma ferramenta de traceroute encontrada (mtr/tracepath/traceroute).")
+		rep.Line(t.TrNoneFound)
 	}
 }
 
@@ -452,7 +449,7 @@ func looksLikeFailure(out string) bool {
 	return false
 }
 
-func testDefaultPorts(ctx context.Context, host string, opt Options, rep Reporter) {
+func testDefaultPorts(ctx context.Context, host string, opt Options, t i18n.Diag, rep Reporter) {
 	for _, p := range []struct {
 		Port  int
 		Proto string
@@ -461,7 +458,7 @@ func testDefaultPorts(ctx context.Context, host string, opt Options, rep Reporte
 			return
 		}
 		rep.Line("")
-		rep.Line(fmt.Sprintf("Testando porta %d (%s) - %d tentativas:", p.Port, p.Proto, opt.PortChecks))
+		rep.Line(fmt.Sprintf(t.PortTesting, p.Port, p.Proto, opt.PortChecks))
 		success := 0
 		var times []float64
 		for i := 0; i < opt.PortChecks; i++ {
@@ -475,11 +472,11 @@ func testDefaultPorts(ctx context.Context, host string, opt Options, rep Reporte
 		}
 		if success > 0 {
 			mn, avg, mx := stats(times)
-			rep.Line(fmt.Sprintf("✓ Porta %d (%s): ABERTA", p.Port, p.Proto))
-			rep.Line(fmt.Sprintf("  Sucesso: %d/%d (%.0f%%)", success, opt.PortChecks, 100*float64(success)/float64(opt.PortChecks)))
-			rep.Line(fmt.Sprintf("  Tempo: mín=%.0fms, méd=%.0fms, máx=%.0fms", mn, avg, mx))
+			rep.Line(fmt.Sprintf(t.PortOpen, p.Port, p.Proto))
+			rep.Line(fmt.Sprintf(t.PortSucceeded, success, opt.PortChecks, 100*float64(success)/float64(opt.PortChecks)))
+			rep.Line(fmt.Sprintf(t.PortTimes, mn, avg, mx))
 		} else {
-			rep.Line(fmt.Sprintf("❌ Porta %d (%s): FECHADA ou FILTRADA (0/%d sucessos)", p.Port, p.Proto, opt.PortChecks))
+			rep.Line(fmt.Sprintf(t.PortClosed, p.Port, p.Proto, opt.PortChecks))
 		}
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"nettools/internal/i18n"
 )
 
 //go:embed all:frontend/dist
@@ -23,7 +25,7 @@ var assets embed.FS
 func main() {
 	app := NewApp()
 	err := wails.Run(&options.App{
-		Title:     "Net Tools — TCP Ping, Discovery ICMP & Diagnóstico",
+		Title:     "Net Tools — TCP Ping, MTR, ICMP Discovery & Diagnostics",
 		Width:     1120,
 		Height:    780,
 		MinWidth:  940,
@@ -57,6 +59,7 @@ type App struct {
 	discovery *runToken
 	tcp       *runToken
 	diagRun   *runToken
+	mtr       *runToken
 }
 
 // runToken tracks one cancellable job.
@@ -73,8 +76,8 @@ func (a *App) shutdown(context.Context) {
 
 func (a *App) cancelAll() {
 	a.mu.Lock()
-	tokens := []*runToken{a.discovery, a.tcp, a.diagRun}
-	a.discovery, a.tcp, a.diagRun = nil, nil, nil
+	tokens := []*runToken{a.discovery, a.tcp, a.diagRun, a.mtr}
+	a.discovery, a.tcp, a.diagRun, a.mtr = nil, nil, nil, nil
 	a.mu.Unlock()
 	for _, t := range tokens {
 		if t != nil {
@@ -117,17 +120,19 @@ func (a *App) Cancel() {
 	a.emit("app:cancelled")
 }
 
-// SaveCSV asks for a path and writes the given content there.
-func (a *App) SaveCSV(defaultName, content string) (string, error) {
+// SaveCSV asks for a path and writes the given content there. lang picks the
+// dialog language; an unknown tag falls back to English.
+func (a *App) SaveCSV(defaultName, content, lang string) (string, error) {
+	ui := i18n.UITexts(i18n.Parse(lang))
 	if defaultName == "" {
 		defaultName = "nettools.csv"
 	}
 	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
-		Title:           "Salvar CSV",
+		Title:           ui.SaveCSVTitle,
 		DefaultFilename: defaultName,
 		Filters: []wruntime.FileFilter{
 			{DisplayName: "CSV", Pattern: "*.csv"},
-			{DisplayName: "Todos os arquivos", Pattern: "*.*"},
+			{DisplayName: "All files", Pattern: "*.*"},
 		},
 	})
 	if err != nil || path == "" {
@@ -143,16 +148,17 @@ func (a *App) SaveCSV(defaultName, content string) (string, error) {
 }
 
 // SaveText asks for a path and writes a plain text report there.
-func (a *App) SaveText(defaultName, content string) (string, error) {
+func (a *App) SaveText(defaultName, content, lang string) (string, error) {
+	ui := i18n.UITexts(i18n.Parse(lang))
 	if defaultName == "" {
-		defaultName = "diagnostico.txt"
+		defaultName = "diagnostic.txt"
 	}
 	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
-		Title:           "Salvar relatório",
+		Title:           ui.SaveTextTitle,
 		DefaultFilename: defaultName,
 		Filters: []wruntime.FileFilter{
-			{DisplayName: "Texto", Pattern: "*.txt"},
-			{DisplayName: "Todos os arquivos", Pattern: "*.*"},
+			{DisplayName: "Text", Pattern: "*.txt"},
+			{DisplayName: "All files", Pattern: "*.*"},
 		},
 	})
 	if err != nil || path == "" {

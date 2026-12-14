@@ -57,6 +57,12 @@ document.querySelectorAll(".tab").forEach((tab) => {
   });
 });
 
+/* ------------------------------- language ------------------------------ */
+
+$("langSelect").addEventListener("change", (e) => {
+  applyLang(e.target.value);
+});
+
 /* ------------------------------ TCP PING ------------------------------ */
 
 const tcpUI = {
@@ -94,7 +100,7 @@ tcpUI.form.addEventListener("submit", async (e) => {
   tcpUI.log.textContent = "";
   tcpUI.counter.textContent = "";
   tcpUI.bar.style.width = "0%";
-  tcpUI.status.textContent = "Iniciando…";
+  tcpUI.status.textContent = t("common.starting");
 
   const ok = await guard(
     () =>
@@ -105,11 +111,12 @@ tcpUI.form.addEventListener("submit", async (e) => {
         intervalMs: Math.round((Number(tcpUI.interval.value) || 0) * 1000),
         timeoutMs: Math.round((Number(tcpUI.timeout.value) || 3) * 1000),
         workers: Number(tcpUI.workers.value) || 200,
+        lang: I18N.lang,
       }),
     "TCP ping",
   );
   if (ok === undefined) {
-    tcpUI.status.textContent = "Pronto";
+    tcpUI.status.textContent = t("common.ready");
     return;
   }
   setBusy(tcpUI, true);
@@ -125,8 +132,11 @@ tcpUI.export.addEventListener("click", async () => {
       s.min_ms, s.avg_ms, s.max_ms, s.last_error,
     ]),
   );
-  const path = await guard(() => app().SaveCSV("tcp-ping.csv", csv), "Exportar");
-  if (path) toast(`Resumo salvo em ${path}`);
+  const path = await guard(
+    () => app().SaveCSV("tcp-ping.csv", csv, I18N.lang),
+    "Export",
+  );
+  if (path) toast(t("msg.csvSaved", path));
 });
 
 events()("tcp:attempt", (a) => {
@@ -154,8 +164,8 @@ events()("tcp:summary", (s) => {
     <td class="muted">${s.last_error ?? ""}</td>`;
   tcpUI.table.appendChild(tr);
   tcpAppend(
-    `SUM ${s.host}:${s.port}  env:${s.sent} recv:${s.recv} perda:${fmt(s.loss_pct, 1, "%")} ` +
-      `rtt(min/med/max): ${fmt(s.min_ms)} / ${fmt(s.avg_ms)} / ${fmt(s.max_ms)}`,
+    t("msg.tcpSum", s.host, s.port, s.sent, s.recv,
+      fmt(s.loss_pct, 1, "%"), fmt(s.min_ms), fmt(s.avg_ms), fmt(s.max_ms)),
   );
 });
 
@@ -165,18 +175,110 @@ events()("tcp:progress", (done, total) => {
   const pct = total ? Math.round((done / total) * 100) : 0;
   tcpUI.bar.style.width = `${pct}%`;
   tcpUI.status.textContent = `${done}/${total} (${pct}%)`;
-  tcpUI.counter.textContent = `${tcpState.attempts.length} tentativas`;
+  tcpUI.counter.textContent = t("msg.attempts", tcpState.attempts.length);
 });
 
 events()("tcp:error", (msg) => {
-  tcpAppend(`ERRO: ${msg}`);
+  tcpAppend(`${t("msg.errorPrefix")}: ${msg}`);
   toast(msg, true);
 });
 
 events()("tcp:done", () => {
   setBusy(tcpUI, false);
   tcpUI.export.disabled = tcpState.summaries.length === 0;
-  tcpAppend("TCP ping finalizado.");
+  tcpAppend(t("tcp.finished"));
+});
+
+/* --------------------------------- MTR --------------------------------- */
+
+const mtrUI = {
+  form: $("mtrForm"),
+  target: $("mtrTarget"),
+  cycles: $("mtrCycles"),
+  maxHop: $("mtrMaxHop"),
+  start: $("mtrStart"),
+  cancel: $("mtrCancel"),
+  barWrap: $("mtrBarWrap"),
+  status: $("mtrStatus"),
+  log: $("mtrLog"),
+  counter: $("mtrCounter"),
+  table: $("mtrTable").querySelector("tbody"),
+};
+
+function mtrAppend(line) {
+  mtrUI.log.textContent += line + "\n";
+  mtrUI.log.scrollTop = mtrUI.log.scrollHeight;
+}
+
+mtrUI.form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  mtrUI.table.innerHTML = "";
+  mtrUI.log.textContent = "";
+  mtrUI.counter.textContent = "";
+  mtrUI.status.textContent = t("common.running");
+  mtrUI.barWrap.classList.remove("done");
+
+  const ok = await guard(
+    () =>
+      app().StartMTR({
+        target: mtrUI.target.value,
+        cycles: Number(mtrUI.cycles.value) || 10,
+        maxHop: Number(mtrUI.maxHop.value) || 30,
+        lang: I18N.lang,
+      }),
+    "MTR",
+  );
+  if (ok === undefined) {
+    mtrUI.status.textContent = t("common.ready");
+    return;
+  }
+  mtrUI.start.disabled = true;
+  mtrUI.cancel.disabled = false;
+});
+
+mtrUI.cancel.addEventListener("click", () => app().Cancel());
+
+events()("mtr:line", (line) => mtrAppend(line));
+
+events()("mtr:tool", (tool) => {
+  if (tool) mtrAppend(`\n[${tool}]`);
+});
+
+events()("mtr:error", (msg) => {
+  mtrAppend(`${t("msg.errorPrefix")}: ${msg}`);
+  toast(msg, true);
+});
+
+events()("mtr:done", (hops) => {
+  mtrUI.start.disabled = false;
+  mtrUI.cancel.disabled = true;
+  mtrUI.barWrap.classList.add("done");
+
+  if (!hops || hops.length === 0) {
+    mtrUI.status.textContent = t("common.completed");
+    mtrAppend(t("mtr.noHops"));
+    return;
+  }
+
+  mtrUI.table.innerHTML = "";
+  for (const h of hops) {
+    const tr = document.createElement("tr");
+    const lossClass = h.loss === 0 ? "ok" : h.loss < 100 ? "warn" : "fail";
+    const unknown = h.host === "*" || !h.avg;
+    tr.innerHTML = `
+      <td>${h.index}</td>
+      <td>${h.host}</td>
+      <td class="${lossClass}">${unknown ? "—" : fmt(h.loss, 1, "%")}</td>
+      <td>${h.sent || "—"}</td>
+      <td>${unknown ? "—" : fmt(h.last, 1)}</td>
+      <td>${unknown ? "—" : fmt(h.avg, 1)}</td>
+      <td>${unknown ? "—" : fmt(h.best, 1)}</td>
+      <td>${unknown ? "—" : fmt(h.worst, 1)}</td>`;
+    mtrUI.table.appendChild(tr);
+  }
+  mtrUI.counter.textContent = `${hops.length} hops`;
+  mtrUI.status.textContent = t("common.completed");
+  mtrAppend(t("mtr.finished"));
 });
 
 /* --------------------------- DISCOVERY ICMP --------------------------- */
@@ -211,11 +313,11 @@ icmpUI.form.addEventListener("submit", async (e) => {
   icmpUI.log.textContent = "";
   icmpUI.counter.textContent = "";
   icmpUI.bar.style.width = "0%";
-  icmpUI.status.textContent = "Iniciando…";
+  icmpUI.status.textContent = t("common.starting");
 
-  const n = await guard(() => app().Subnets(icmpUI.network.value), "Rede");
+  const n = await guard(() => app().Subnets(icmpUI.network.value), "Network");
   if (n === undefined) {
-    icmpUI.status.textContent = "Pronto";
+    icmpUI.status.textContent = t("common.ready");
     return;
   }
 
@@ -226,15 +328,16 @@ icmpUI.form.addEventListener("submit", async (e) => {
         workers: Number(icmpUI.workers.value) || 50,
         pingCount: Number(icmpUI.count.value) || 5,
         timeoutMs: Number(icmpUI.timeout.value) || 1000,
+        lang: I18N.lang,
       }),
     "Discovery",
   );
   if (ok === undefined) {
-    icmpUI.status.textContent = "Pronto";
+    icmpUI.status.textContent = t("common.ready");
     return;
   }
   setBusy(icmpUI, true);
-  icmpAppend(`Varrendo ${n} sub-rede(s) /24 a partir de ${icmpUI.network.value}`);
+  icmpAppend(t("icmp.scanning", n, icmpUI.network.value));
 });
 
 icmpUI.cancel.addEventListener("click", () => app().Cancel());
@@ -244,13 +347,16 @@ icmpUI.export.addEventListener("click", async () => {
     ["subnet", "found", "found_ip", "attempts", "packet_loss"],
     icmpState.results.map((r) => [r.subnet, r.found, r.found_ip, r.attempts, r.packet_loss]),
   );
-  const path = await guard(() => app().SaveCSV("discovery.csv", csv), "Exportar");
-  if (path) toast(`CSV salvo em ${path}`);
+  const path = await guard(
+    () => app().SaveCSV("discovery.csv", csv, I18N.lang),
+    "Export",
+  );
+  if (path) toast(t("msg.csvSavedGeneric", path));
 });
 
 events()("discovery:result", (r, done, total) => {
   icmpState.results.push(r);
-  const status = r.cancelled ? "CANCELADO" : r.found ? "FOUND" : "NONE";
+  const status = r.cancelled ? "CANCELLED" : r.found ? "FOUND" : "-";
   const cls = r.cancelled ? "warn" : r.found ? "ok" : "muted";
 
   const tr = document.createElement("tr");
@@ -263,7 +369,7 @@ events()("discovery:result", (r, done, total) => {
   icmpUI.table.appendChild(tr);
 
   icmpAppend(`${r.subnet}\t${status}\t${r.found_ip || ""}\ttries:${r.attempts}`);
-  icmpUI.counter.textContent = `${icmpState.results.length} /24`;
+  icmpUI.counter.textContent = t("msg.subnets", icmpState.results.length);
 
   const pct = total ? Math.round((done / total) * 100) : 0;
   icmpUI.bar.style.width = `${pct}%`;
@@ -271,17 +377,17 @@ events()("discovery:result", (r, done, total) => {
 });
 
 events()("discovery:error", (msg) => {
-  icmpAppend(`ERRO: ${msg}`);
+  icmpAppend(`${t("msg.errorPrefix")}: ${msg}`);
   toast(msg, true);
 });
 
 events()("discovery:done", () => {
   setBusy(icmpUI, false);
   icmpUI.export.disabled = icmpState.results.length === 0;
-  icmpAppend("Varredura concluída.");
+  icmpAppend(t("icmp.finished"));
 });
 
-/* ----------------------------- DIAGNÓSTICO ----------------------------- */
+/* ----------------------------- DIAGNOSTICS ----------------------------- */
 
 const diagUI = {
   form: $("diagForm"),
@@ -314,7 +420,7 @@ diagUI.form.addEventListener("submit", async (e) => {
   e.preventDefault();
   diagUI.report.textContent = "";
   diagText = "";
-  diagUI.status.textContent = "Executando…";
+  diagUI.status.textContent = t("common.running");
   diagUI.barWrap.classList.remove("done");
 
   const ok = await guard(
@@ -325,11 +431,12 @@ diagUI.form.addEventListener("submit", async (e) => {
         tcpCount: Number(diagUI.tcp.value) || 20,
         portChecks: Number(diagUI.ports.value) || 10,
         timeoutMs: Math.round((Number(diagUI.timeout.value) || 5) * 1000),
+        lang: I18N.lang,
       }),
-    "Diagnóstico",
+    "Diagnostics",
   );
   if (ok === undefined) {
-    diagUI.status.textContent = "Pronto";
+    diagUI.status.textContent = t("common.ready");
     return;
   }
   diagUI.start.disabled = true;
@@ -342,17 +449,17 @@ diagUI.cancel.addEventListener("click", () => app().Cancel());
 diagUI.clear.addEventListener("click", () => {
   diagUI.report.textContent = "";
   diagText = "";
-  diagUI.status.textContent = "Pronto";
+  diagUI.status.textContent = t("common.ready");
   diagUI.save.disabled = true;
 });
 
 diagUI.save.addEventListener("click", async () => {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const path = await guard(
-    () => app().SaveText(`diagnostico_${stamp}.txt`, diagText),
-    "Salvar",
+    () => app().SaveText(`diagnostic_${stamp}.txt`, diagText, I18N.lang),
+    "Save",
   );
-  if (path) toast(`Relatório salvo em ${path}`);
+  if (path) toast(t("diag.saved", path));
 });
 
 events()("diag:section", (title) => diagWrite(title, "sec"));
@@ -369,11 +476,13 @@ events()("diag:done", () => {
   diagUI.start.disabled = false;
   diagUI.cancel.disabled = true;
   diagUI.save.disabled = diagText.length === 0;
-  diagUI.status.textContent = "Concluído";
+  diagUI.status.textContent = t("common.completed");
   diagUI.barWrap.classList.add("done");
 });
 
 /* -------------------------------- boot -------------------------------- */
+
+applyLang(detectLang());
 
 guard(async () => {
   const info = await app().Info();

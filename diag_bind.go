@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"nettools/internal/diag"
+	"nettools/internal/i18n"
 )
 
 // DiagRequest configures a diagnostic run.
@@ -15,20 +16,24 @@ type DiagRequest struct {
 	TCPCount   int    `json:"tcpCount"`
 	PortChecks int    `json:"portChecks"`
 	TimeoutMs  int    `json:"timeoutMs"`
+	Lang       string `json:"lang"`
 }
 
 // StartDiagnostic runs the full diagnostic for a target, streaming the report
 // on "diag:line", section headers on "diag:section" and the end on "diag:done".
 func (a *App) StartDiagnostic(req DiagRequest) error {
+	lang := i18n.Parse(req.Lang)
+	ui := i18n.UITexts(lang)
 	if strings.TrimSpace(req.Target) == "" {
-		return fmt.Errorf("informe um domínio, IP ou host:porta")
+		return fmt.Errorf("%s", ui.ErrNeedTarget)
 	}
 	target := diag.ParseTarget(req.Target)
 	if target.Host == "" {
-		return fmt.Errorf("alvo inválido: %q", req.Target)
+		return fmt.Errorf(ui.ErrBadTarget, req.Target)
 	}
 
 	opt := diag.DefaultOptions()
+	opt.Lang = lang
 	if req.PingCount > 0 {
 		opt.PingCount = req.PingCount
 	}

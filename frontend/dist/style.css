@@ -91,6 +91,28 @@ body.mac .titlebar { padding-left: 84px; }
   background: rgb(255 255 255 / 8%);
 }
 
+/* ---------- language picker ---------- */
+.lang {
+  --wails-draggable: no-drag;
+}
+
+.lang select {
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.lang select:focus {
+  border-color: var(--accent-dim);
+  box-shadow: 0 0 0 3px rgb(74 222 128 / 12%);
+}
+
 /* ---------- main ---------- */
 main {
   flex: 1 1 auto;
@@ -312,6 +334,11 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: 9px;
   background: var(--bg-raised);
+}
+
+.tablewrap.grow {
+  flex: 1 1 auto;
+  max-height: 55%;
 }
 
 table {

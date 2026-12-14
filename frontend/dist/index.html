@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en-US">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,10 +13,17 @@
           <h1>Net Tools</h1>
         </div>
         <nav class="tabs" role="tablist">
-          <button class="tab active" data-tab="tcp" role="tab">TCP Ping</button>
-          <button class="tab" data-tab="icmp" role="tab">Discovery ICMP</button>
-          <button class="tab" data-tab="diag" role="tab">Diagnóstico</button>
+          <button class="tab active" data-tab="tcp" role="tab" data-i18n="tabs.tcp">TCP Ping</button>
+          <button class="tab" data-tab="mtr" role="tab" data-i18n="tabs.mtr">MTR</button>
+          <button class="tab" data-tab="icmp" role="tab" data-i18n="tabs.icmp">ICMP Discovery</button>
+          <button class="tab" data-tab="diag" role="tab" data-i18n="tabs.diag">Diagnostics</button>
         </nav>
+        <div class="lang">
+          <select id="langSelect" aria-label="Language">
+            <option value="en-US">English (US)</option>
+            <option value="pt-BR">Português (Brasil)</option>
+          </select>
+        </div>
       </header>
 
       <main>
@@ -24,56 +31,63 @@
         <section class="pane active" id="pane-tcp">
           <form class="controls" id="tcpForm">
             <label class="field wide">
-              <span>Host <em>(separados por vírgula)</em></span>
+              <span data-i18n-html="tcp.hosts">Hosts <em>(comma separated)</em></span>
               <input id="tcpHosts" value="8.8.8.8" spellcheck="false" />
             </label>
             <label class="field">
-              <span>Portas</span>
-              <input id="tcpPorts" value="443" spellcheck="false" />
+              <span data-i18n-html="tcp.ports">Ports <em>(comma separated)</em></span>
+              <input id="tcpPorts" value="443" placeholder="443,80,53" spellcheck="false" />
             </label>
             <label class="field narrow">
-              <span>Tentativas</span>
+              <span data-i18n="tcp.attempts">Attempts</span>
               <input id="tcpCount" type="number" min="1" value="10" />
             </label>
             <label class="field narrow">
-              <span>Intervalo (s)</span>
+              <span data-i18n="tcp.interval">Interval (s)</span>
               <input id="tcpInterval" type="number" min="0" step="0.1" value="1" />
             </label>
             <label class="field narrow">
-              <span>Timeout (s)</span>
+              <span data-i18n="tcp.timeout">Timeout (s)</span>
               <input id="tcpTimeout" type="number" min="0.1" step="0.1" value="3" />
             </label>
             <label class="field narrow">
-              <span>Concorrência</span>
+              <span data-i18n="tcp.workers">Concurrency</span>
               <input id="tcpWorkers" type="number" min="1" value="200" />
             </label>
             <div class="actions">
-              <button class="primary" type="submit" id="tcpStart">Iniciar</button>
-              <button type="button" id="tcpCancel" disabled>Cancelar</button>
-              <button type="button" id="tcpExport" disabled>Exportar CSV</button>
+              <button class="primary" type="submit" id="tcpStart" data-i18n="common.start">Start</button>
+              <button type="button" id="tcpCancel" disabled data-i18n="common.cancel">Cancel</button>
+              <button type="button" id="tcpExport" disabled data-i18n="common.export">Export CSV</button>
             </div>
           </form>
 
           <div class="progressrow">
             <div class="bar"><i id="tcpBar"></i></div>
-            <span class="status" id="tcpStatus">Pronto</span>
+            <span class="status" id="tcpStatus" data-i18n="common.ready">Ready</span>
           </div>
 
           <div class="split">
             <div class="pane-title">
-              <h2>Log de tentativas</h2>
+              <h2 data-i18n="tcp.logTitle">Attempt log</h2>
               <span class="counter" id="tcpCounter"></span>
             </div>
             <pre class="log" id="tcpLog" aria-live="polite"></pre>
             <div class="pane-title">
-              <h2>Resumo por host:porta</h2>
+              <h2 data-i18n="tcp.summaryTitle">Summary per host:port</h2>
             </div>
             <div class="tablewrap">
               <table id="tcpTable">
                 <thead>
                   <tr>
-                    <th>Host</th><th>Porta</th><th>Env</th><th>Recv</th>
-                    <th>Perda</th><th>Mín</th><th>Méd</th><th>Máx</th><th>Último erro</th>
+                    <th data-i18n="tcp.colHost">Host</th>
+                    <th data-i18n="tcp.colPort">Port</th>
+                    <th data-i18n="tcp.colSent">Sent</th>
+                    <th data-i18n="tcp.colRecv">Recv</th>
+                    <th data-i18n="tcp.colLoss">Loss</th>
+                    <th data-i18n="tcp.colMin">Min</th>
+                    <th data-i18n="tcp.colAvg">Avg</th>
+                    <th data-i18n="tcp.colMax">Max</th>
+                    <th data-i18n="tcp.colError">Last error</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -82,89 +96,148 @@
           </div>
         </section>
 
+        <!-- ============ MTR ============ -->
+        <section class="pane" id="pane-mtr">
+          <form class="controls" id="mtrForm">
+            <label class="field wide">
+              <span data-i18n-html="mtr.target">Target <em>domain or IP</em></span>
+              <input id="mtrTarget" value="1.1.1.1" placeholder="example.com" spellcheck="false" />
+            </label>
+            <label class="field narrow">
+              <span data-i18n="mtr.cycles">Cycles</span>
+              <input id="mtrCycles" type="number" min="1" max="100" value="10" />
+            </label>
+            <label class="field narrow">
+              <span data-i18n="mtr.maxHop">Max hops</span>
+              <input id="mtrMaxHop" type="number" min="1" max="64" value="30" />
+            </label>
+            <div class="actions">
+              <button class="primary" type="submit" id="mtrStart" data-i18n="common.run">Run</button>
+              <button type="button" id="mtrCancel" disabled data-i18n="common.cancel">Cancel</button>
+            </div>
+          </form>
+
+          <div class="progressrow">
+            <div class="bar indeterminate" id="mtrBarWrap"><i id="mtrBar"></i></div>
+            <span class="status" id="mtrStatus" data-i18n="common.ready">Ready</span>
+          </div>
+
+          <div class="split">
+            <div class="pane-title">
+              <h2 data-i18n="mtr.hopsTitle">Hops</h2>
+              <span class="counter" id="mtrCounter"></span>
+            </div>
+            <div class="tablewrap grow">
+              <table id="mtrTable">
+                <thead>
+                  <tr>
+                    <th data-i18n="mtr.colHop">Hop</th>
+                    <th data-i18n="mtr.colHost">Host</th>
+                    <th data-i18n="mtr.colLoss">Loss</th>
+                    <th data-i18n="mtr.colSent">Sent</th>
+                    <th data-i18n="mtr.colLast">Last</th>
+                    <th data-i18n="mtr.colAvg">Avg</th>
+                    <th data-i18n="mtr.colBest">Best</th>
+                    <th data-i18n="mtr.colWorst">Worst</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="pane-title"><h2 data-i18n="mtr.rawTitle">Raw output</h2></div>
+            <pre class="log short" id="mtrLog" aria-live="polite"></pre>
+          </div>
+        </section>
+
         <!-- ============ DISCOVERY ICMP ============ -->
         <section class="pane" id="pane-icmp">
           <form class="controls" id="icmpForm">
             <label class="field wide">
-              <span>Rede (CIDR) <em>ex: 10.0.0.0/22</em></span>
+              <span data-i18n-html="icmp.network">Network (CIDR) <em>e.g. 10.0.0.0/22</em></span>
               <input id="icmpNetwork" value="192.168.0.0/22" spellcheck="false" />
             </label>
             <label class="field narrow">
-              <span>Concorrência</span>
+              <span data-i18n="icmp.workers">Concurrency</span>
               <input id="icmpWorkers" type="number" min="1" value="50" />
             </label>
             <label class="field narrow">
-              <span>Pacotes/IP</span>
+              <span data-i18n="icmp.count">Packets/IP</span>
               <input id="icmpCount" type="number" min="1" value="5" />
             </label>
             <label class="field narrow">
-              <span>Timeout (ms)</span>
+              <span data-i18n="icmp.timeout">Timeout (ms)</span>
               <input id="icmpTimeout" type="number" min="100" step="100" value="1000" />
             </label>
             <div class="actions">
-              <button class="primary" type="submit" id="icmpStart">Iniciar</button>
-              <button type="button" id="icmpCancel" disabled>Cancelar</button>
-              <button type="button" id="icmpExport" disabled>Exportar CSV</button>
+              <button class="primary" type="submit" id="icmpStart" data-i18n="common.start">Start</button>
+              <button type="button" id="icmpCancel" disabled data-i18n="common.cancel">Cancel</button>
+              <button type="button" id="icmpExport" disabled data-i18n="common.export">Export CSV</button>
             </div>
           </form>
 
           <div class="progressrow">
             <div class="bar"><i id="icmpBar"></i></div>
-            <span class="status" id="icmpStatus">Pronto</span>
+            <span class="status" id="icmpStatus" data-i18n="common.ready">Ready</span>
           </div>
 
           <div class="split">
             <div class="pane-title">
-              <h2>Resultados por /24</h2>
+              <h2 data-i18n="icmp.resultsTitle">Results per /24</h2>
               <span class="counter" id="icmpCounter"></span>
             </div>
             <div class="tablewrap">
               <table id="icmpTable">
                 <thead>
-                  <tr><th>Sub-rede</th><th>Status</th><th>IP encontrado</th><th>Tentativas</th><th>Perda</th></tr>
+                  <tr>
+                    <th data-i18n="icmp.colSubnet">Subnet</th>
+                    <th data-i18n="icmp.colStatus">Status</th>
+                    <th data-i18n="icmp.colFound">Found IP</th>
+                    <th data-i18n="icmp.colTries">Tries</th>
+                    <th data-i18n="icmp.colLoss">Loss</th>
+                  </tr>
                 </thead>
                 <tbody></tbody>
               </table>
             </div>
-            <div class="pane-title"><h2>Log</h2></div>
+            <div class="pane-title"><h2 data-i18n="icmp.logTitle">Log</h2></div>
             <pre class="log short" id="icmpLog" aria-live="polite"></pre>
           </div>
         </section>
 
-        <!-- ============ DIAGNÓSTICO ============ -->
+        <!-- ============ DIAGNOSTICS ============ -->
         <section class="pane" id="pane-diag">
           <form class="controls" id="diagForm">
             <label class="field wide">
-              <span>Alvo <em>domínio, IP ou host:porta</em></span>
-              <input id="diagTarget" placeholder="exemplo.com:8080" spellcheck="false" />
+              <span data-i18n-html="diag.target">Target <em>domain, IP or host:port</em></span>
+              <input id="diagTarget" placeholder="example.com:8080" spellcheck="false" />
             </label>
             <label class="field narrow">
-              <span>Pacotes ICMP</span>
+              <span data-i18n="diag.ping">ICMP packets</span>
               <input id="diagPing" type="number" min="1" value="20" />
             </label>
             <label class="field narrow">
-              <span>Tentativas TCP</span>
+              <span data-i18n="diag.tcp">TCP attempts</span>
               <input id="diagTcp" type="number" min="1" value="20" />
             </label>
             <label class="field narrow">
-              <span>Testes/porta</span>
+              <span data-i18n="diag.ports">Tests/port</span>
               <input id="diagPorts" type="number" min="1" value="10" />
             </label>
             <label class="field narrow">
-              <span>Timeout (s)</span>
+              <span data-i18n="diag.timeout">Timeout (s)</span>
               <input id="diagTimeout" type="number" min="0.1" step="0.1" value="5" />
             </label>
             <div class="actions">
-              <button class="primary" type="submit" id="diagStart">Executar</button>
-              <button type="button" id="diagCancel" disabled>Cancelar</button>
-              <button type="button" id="diagSave" disabled>Salvar relatório</button>
-              <button type="button" id="diagClear">Limpar</button>
+              <button class="primary" type="submit" id="diagStart" data-i18n="common.run">Run</button>
+              <button type="button" id="diagCancel" disabled data-i18n="common.cancel">Cancel</button>
+              <button type="button" id="diagSave" disabled data-i18n="common.save">Save report</button>
+              <button type="button" id="diagClear" data-i18n="common.clear">Clear</button>
             </div>
           </form>
 
           <div class="progressrow">
             <div class="bar indeterminate" id="diagBarWrap"><i id="diagBar"></i></div>
-            <span class="status" id="diagStatus">Pronto</span>
+            <span class="status" id="diagStatus" data-i18n="common.ready">Ready</span>
           </div>
 
           <div class="split grow">
@@ -175,6 +248,7 @@
 
       <div class="toast" id="toast" role="status"></div>
     </div>
+    <script src="/i18n.js"></script>
     <script src="/main.js"></script>
   </body>
 </html>
