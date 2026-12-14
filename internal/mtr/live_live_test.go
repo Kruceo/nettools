@@ -2,16 +2,30 @@ package mtr
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 )
 
-// TestTraceLiveLive runs a few short rounds against the host itself, so the
-// session accumulation is exercised against a real tool.
-func TestTraceLiveLive(t *testing.T) {
+// liveEnabled gates the tests that shell out to a real trace tool: CI runners
+// ship none (and need privileges for mtr), so this is an opt-in check.
+func liveEnabled(t *testing.T) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("live trace skipped in -short mode")
 	}
+	if os.Getenv("NETTOOLS_LIVE") != "1" {
+		t.Skip("set NETTOOLS_LIVE=1 to run the live trace tests")
+	}
+	if len(availableTools()) == 0 {
+		t.Skip("no trace tool installed (mtr, traceroute, tracepath, pathping)")
+	}
+}
+
+// TestTraceLiveLive runs a few short rounds against the host itself, so the
+// session accumulation is exercised against a real tool.
+func TestTraceLiveLive(t *testing.T) {
+	liveEnabled(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
@@ -24,9 +38,6 @@ func TestTraceLiveLive(t *testing.T) {
 		nil,
 	)
 	if err != nil {
-		if len(last.Hops) == 0 {
-			t.Skipf("no trace tool available: %v", err)
-		}
 		t.Fatalf("TraceLive: %v", err)
 	}
 	if updates != 3 {
@@ -51,9 +62,7 @@ func TestTraceLiveLive(t *testing.T) {
 // TestTraceLiveCancellable checks that a stopped session returns promptly and
 // reports the rounds it managed to complete.
 func TestTraceLiveCancellable(t *testing.T) {
-	if testing.Short() {
-		t.Skip("live trace skipped in -short mode")
-	}
+	liveEnabled(t)
 	ctx, cancel := context.WithCancel(context.Background())
 
 	done := make(chan error, 1)

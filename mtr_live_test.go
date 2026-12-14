@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -10,10 +11,13 @@ import (
 )
 
 // TestTraceLive exercises the real path trace against the host's own network
-// stack, so it runs everywhere without external connectivity.
+// stack. It is opt-in (NETTOOLS_LIVE=1) because CI runners ship no traceroute.
 func TestTraceLive(t *testing.T) {
 	if testing.Short() {
 		t.Skip("live trace skipped in -short mode")
+	}
+	if os.Getenv("NETTOOLS_LIVE") != "1" {
+		t.Skip("set NETTOOLS_LIVE=1 to run the live trace test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
