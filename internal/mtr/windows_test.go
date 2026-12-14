@@ -1,6 +1,10 @@
 package mtr
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+	"time"
+)
 
 // Real Windows tracert output (English), with a silent hop in the middle.
 func TestParseTracertEnglish(t *testing.T) {
@@ -126,6 +130,34 @@ func TestTracertArgs(t *testing.T) {
 			t.Errorf("args %q missing %q", joined, want)
 		}
 	}
+}
+
+// tracert sends three probes per hop and cannot be told to send fewer, so the
+// per-probe timeout must stay small: it is the only thing keeping a round fast.
+func TestTracertTimeoutStaysShort(t *testing.T) {
+	var o Options
+	o.Target = "1.1.1.1"
+	if err := o.normalize(); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if o.Timeout > time.Second {
+		t.Errorf("default probe timeout = %v, want <= 1s", o.Timeout)
+	}
+
+	args := tracertArgs(o)
+	for i, a := range args {
+		if a == "-w" && i+1 < len(args) {
+			var ms int
+			if _, err := fmt.Sscanf(args[i+1], "%d", &ms); err != nil {
+				t.Fatalf("bad -w value %q", args[i+1])
+			}
+			if ms > 1000 {
+				t.Errorf("-w %dms is too slow with 3 probes per hop", ms)
+			}
+			return
+		}
+	}
+	t.Fatal("tracertArgs did not set -w")
 }
 
 func contains(s, sub string) bool {

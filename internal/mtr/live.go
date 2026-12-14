@@ -157,6 +157,7 @@ func TraceLive(ctx context.Context, opt Options, onStats func(LiveStats), onLine
 			return nil
 		}
 		tool := tools[idx]
+		roundStart := time.Now()
 		hops, err := traceRound(ctx, opt, tool, onLine)
 		if ctx.Err() != nil {
 			return nil
@@ -183,10 +184,16 @@ func TraceLive(ctx context.Context, opt Options, onStats func(LiveStats), onLine
 			onStats(LiveStats{Hops: session.Snapshot(), Rounds: rounds, Tool: tool.name})
 		}
 
+		// Wait only for the remainder of the interval: the round itself already
+		// took time, and adding both would make the refresh rate drift.
+		wait := interval - time.Since(roundStart)
+		if wait < 0 {
+			wait = 0
+		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
 	}
 	return nil

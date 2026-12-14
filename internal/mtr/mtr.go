@@ -16,9 +16,12 @@ import (
 
 // Defaults for a run.
 const (
-	DefaultCycles  = 10
-	DefaultMaxHop  = 30
-	DefaultTimeout = 5 * time.Second
+	DefaultCycles = 10
+	DefaultMaxHop = 30
+	// DefaultTimeout bounds a single probe. tracert sends three probes per hop
+	// and has no way to ask for fewer, so this stays short: a mute hop then
+	// costs ~3x this instead of minutes.
+	DefaultTimeout = 1 * time.Second
 	DefaultRounds  = 20
 )
 
@@ -85,9 +88,10 @@ func windowsTools() []toolDef {
 }
 
 // tracertArgs: -d skips reverse DNS, -h sets the hop limit, -w the per-probe
-// timeout in milliseconds.
+// timeout in milliseconds. tracert always sends three probes per hop, so a
+// short -w matters: it is the only lever for keeping a round fast.
 func tracertArgs(o Options) []string {
-	ms := "2000"
+	ms := "1000"
 	if o.Timeout > 0 {
 		ms = strconv.Itoa(int(o.Timeout / time.Millisecond))
 	}
