@@ -37,9 +37,9 @@ case "$GOOS" in
     if command -v zip >/dev/null 2>&1; then
       (cd "$STAGE" && zip -qry "$ARCHIVE" .)
     else
-      # Windows runners have no zip on PATH; PowerShell ships everywhere.
-      powershell.exe -NoProfile -Command \
-        "Compress-Archive -Path '$STAGE/*' -DestinationPath '$ARCHIVE' -Force"
+      # Windows runners have no zip on PATH; the System32 bsdtar writes zip
+      # via -a (MSYS converts the paths for the native executable).
+      /c/Windows/System32/tar.exe -a -cf "$ARCHIVE" -C "$STAGE" .
     fi
     ;;
   *)

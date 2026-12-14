@@ -5,7 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"os"
-	"runtime"
+
 	"strings"
 	"sync"
 
@@ -164,18 +164,12 @@ func (a *App) SaveText(defaultName, content string) (string, error) {
 	return path, nil
 }
 
-// HostInfo reports basic machine details for the header.
+// HostInfo reports host details for the UI.
 type HostInfo struct {
-	CPU       string `json:"cpu"`
-	OS        string `json:"os"`
-	GoVersion string `json:"go"`
+	OS string `json:"os"`
 }
 
-// Info returns static build/host information.
+// Info returns static host information.
 func (a *App) Info() HostInfo {
-	return HostInfo{
-		CPU:       runtime.GOARCH,
-		OS:        osName(),
-		GoVersion: runtime.Version(),
-	}
+	return HostInfo{OS: osName()}
 }

@@ -377,6 +377,5 @@ events()("diag:done", () => {
 
 guard(async () => {
   const info = await app().Info();
-  $("hostInfo").textContent = `${info.os} · ${info.cpu} · ${info.go}`;
   document.body.classList.toggle("mac", info.os === "macOS");
 }, "Info");

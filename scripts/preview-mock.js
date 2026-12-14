@@ -14,7 +14,7 @@
   window.go = {
     main: {
       App: {
-        Info: async () => ({ os: "macOS", cpu: "arm64", go: "go1.25.5" }),
+        Info: async () => ({ os: "macOS" }),
         Subnets: async () => 4,
         StartDiagnostic: async () => {
           (async () => {
