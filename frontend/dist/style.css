@@ -314,7 +314,9 @@ button:disabled {
   transition: width 0.2s ease-out;
 }
 
-.bar.indeterminate > i {
+/* Indeterminate bars only move while a run is active (`.running`); idle panes
+   show a still, empty track. */
+.bar.indeterminate.running > i {
   width: 30%;
   animation: slide 1.3s ease-in-out infinite;
 }

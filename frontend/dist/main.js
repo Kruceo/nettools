@@ -257,6 +257,7 @@ mtrUI.form.addEventListener("submit", async (e) => {
   mtrState.rounds = 0;
   mtrUI.status.textContent = t("common.running");
   mtrUI.barWrap.classList.remove("done");
+  mtrUI.barWrap.classList.add("running");
 
   const ok = await guard(
     () =>
@@ -270,6 +271,7 @@ mtrUI.form.addEventListener("submit", async (e) => {
   );
   if (ok === FAILED) {
     mtrUI.status.textContent = t("common.ready");
+    mtrUI.barWrap.classList.remove("running");
     return;
   }
   mtrState.running = true;
@@ -300,6 +302,7 @@ const mtrStop = (label) => {
   mtrState.running = false;
   mtrUI.start.disabled = false;
   mtrUI.cancel.disabled = true;
+  mtrUI.barWrap.classList.remove("running");
   mtrUI.barWrap.classList.add("done");
   mtrUI.status.textContent = label;
 };
@@ -455,6 +458,7 @@ diagUI.form.addEventListener("submit", async (e) => {
   diagText = "";
   diagUI.status.textContent = t("common.running");
   diagUI.barWrap.classList.remove("done");
+  diagUI.barWrap.classList.add("running");
 
   const ok = await guard(
     () =>
@@ -470,6 +474,7 @@ diagUI.form.addEventListener("submit", async (e) => {
   );
   if (ok === FAILED) {
     diagUI.status.textContent = t("common.ready");
+    diagUI.barWrap.classList.remove("running");
     return;
   }
   diagUI.start.disabled = true;
@@ -484,6 +489,7 @@ diagUI.clear.addEventListener("click", () => {
   diagText = "";
   diagUI.status.textContent = t("common.ready");
   diagUI.save.disabled = true;
+  diagUI.barWrap.classList.remove("running", "done");
 });
 
 diagUI.save.addEventListener("click", async () => {
@@ -510,6 +516,7 @@ events()("diag:done", () => {
   diagUI.cancel.disabled = true;
   diagUI.save.disabled = diagText.length === 0;
   diagUI.status.textContent = t("common.completed");
+  diagUI.barWrap.classList.remove("running");
   diagUI.barWrap.classList.add("done");
 });
 
