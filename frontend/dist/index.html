@@ -31,11 +31,11 @@
         <section class="pane active" id="pane-tcp">
           <form class="controls" id="tcpForm">
             <label class="field wide">
-              <span data-i18n-html="tcp.hosts">Hosts <em>(comma separated)</em></span>
+              <span data-i18n-html="tcp.hosts"></span>
               <input id="tcpHosts" value="8.8.8.8" spellcheck="false" />
             </label>
             <label class="field">
-              <span data-i18n-html="tcp.ports">Ports <em>(comma separated)</em></span>
+              <span data-i18n-html="tcp.ports"></span>
               <input id="tcpPorts" value="443" placeholder="443,80,53" spellcheck="false" />
             </label>
             <label class="field narrow">
@@ -100,20 +100,20 @@
         <section class="pane" id="pane-mtr">
           <form class="controls" id="mtrForm">
             <label class="field wide">
-              <span data-i18n-html="mtr.target">Target <em>domain or IP</em></span>
+              <span data-i18n-html="mtr.target"></span>
               <input id="mtrTarget" value="1.1.1.1" placeholder="example.com" spellcheck="false" />
             </label>
             <label class="field narrow">
-              <span data-i18n="mtr.cycles">Cycles</span>
-              <input id="mtrCycles" type="number" min="1" max="100" value="10" />
+              <span data-i18n="mtr.interval">Interval (s)</span>
+              <input id="mtrInterval" type="number" min="0.2" step="0.1" value="1" />
             </label>
             <label class="field narrow">
               <span data-i18n="mtr.maxHop">Max hops</span>
               <input id="mtrMaxHop" type="number" min="1" max="64" value="30" />
             </label>
             <div class="actions">
-              <button class="primary" type="submit" id="mtrStart" data-i18n="common.run">Run</button>
-              <button type="button" id="mtrCancel" disabled data-i18n="common.cancel">Cancel</button>
+              <button class="primary" type="submit" id="mtrStart" data-i18n="common.start">Start</button>
+              <button type="button" id="mtrCancel" disabled data-i18n="common.stop">Stop</button>
             </div>
           </form>
 
@@ -135,10 +135,12 @@
                     <th data-i18n="mtr.colHost">Host</th>
                     <th data-i18n="mtr.colLoss">Loss</th>
                     <th data-i18n="mtr.colSent">Sent</th>
-                    <th data-i18n="mtr.colLast">Last</th>
-                    <th data-i18n="mtr.colAvg">Avg</th>
+                    <th data-i18n="mtr.colRecv">Recv</th>
                     <th data-i18n="mtr.colBest">Best</th>
+                    <th data-i18n="mtr.colAvg">Avg</th>
                     <th data-i18n="mtr.colWorst">Worst</th>
+                    <th data-i18n="mtr.colStDev">StDev</th>
+                    <th data-i18n="mtr.colLast">Last</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -153,7 +155,7 @@
         <section class="pane" id="pane-icmp">
           <form class="controls" id="icmpForm">
             <label class="field wide">
-              <span data-i18n-html="icmp.network">Network (CIDR) <em>e.g. 10.0.0.0/22</em></span>
+              <span data-i18n-html="icmp.network"></span>
               <input id="icmpNetwork" value="192.168.0.0/22" spellcheck="false" />
             </label>
             <label class="field narrow">
@@ -208,7 +210,7 @@
         <section class="pane" id="pane-diag">
           <form class="controls" id="diagForm">
             <label class="field wide">
-              <span data-i18n-html="diag.target">Target <em>domain, IP or host:port</em></span>
+              <span data-i18n-html="diag.target"></span>
               <input id="diagTarget" placeholder="example.com:8080" spellcheck="false" />
             </label>
             <label class="field narrow">
