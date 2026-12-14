@@ -219,8 +219,11 @@ func traceRound(ctx context.Context, opt Options, tool toolDef, onLine func(stri
 
 // roundArgs is the per-round variant of a tool's arguments.
 func (t toolDef) roundArgs(o Options) []string {
-	if t.name == "traceroute" {
+	switch t.name {
+	case "traceroute":
 		return traceRoundArgs(o)
+	case "tracert":
+		return tracertRoundArgs(o)
 	}
 	return t.args(o)
 }

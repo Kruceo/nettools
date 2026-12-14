@@ -62,12 +62,7 @@ type toolDef struct {
 // allTools lists the tools by preference for the current OS.
 func allTools() []toolDef {
 	if runtime.GOOS == "windows" {
-		return []toolDef{
-			{"mtr", mtrArgs, parseMtrReport},
-			{"pathping", func(o Options) []string {
-				return []string{"-h", strconv.Itoa(o.MaxHop), "-q", "5", o.Target}
-			}, parsePathping},
-		}
+		return windowsTools()
 	}
 	return []toolDef{
 		{"mtr", mtrArgs, parseMtrReport},
@@ -75,6 +70,37 @@ func allTools() []toolDef {
 		{"tracepath", func(o Options) []string { return []string{o.Target} }, parseTracepath},
 	}
 }
+
+// windowsTools is the Windows preference order. tracert is the built-in: it is
+// fast (one probe per hop) and always present, so pathping — which waits
+// seconds per hop — stays as a last resort.
+func windowsTools() []toolDef {
+	return []toolDef{
+		{"mtr", mtrArgs, parseMtrReport},
+		{"tracert", tracertArgs, parseTracert},
+		{"pathping", func(o Options) []string {
+			return []string{"-h", strconv.Itoa(o.MaxHop), "-q", "5", o.Target}
+		}, parsePathping},
+	}
+}
+
+// tracertArgs: -d skips reverse DNS, -h sets the hop limit, -w the per-probe
+// timeout in milliseconds.
+func tracertArgs(o Options) []string {
+	ms := "2000"
+	if o.Timeout > 0 {
+		ms = strconv.Itoa(int(o.Timeout / time.Millisecond))
+	}
+	args := []string{"-d", "-h", strconv.Itoa(o.MaxHop), "-w", ms}
+	if o.IPv6 {
+		args = append(args, "-6")
+	}
+	return append(args, o.Target)
+}
+
+// tracertRoundArgs is the live-session variant: tracert already sends one probe
+// per hop by default, so the arguments are the same.
+func tracertRoundArgs(o Options) []string { return tracertArgs(o) }
 
 // Trace streams raw output through onLine (may be nil) and resolves the hops
 // visible in it. It tries mtr first, then traceroute, then pathping on Windows.
@@ -237,45 +263,170 @@ func parseTracepath(out string) []Hop {
 }
 
 var (
-	pathpingIPRE = regexp.MustCompile(`\[([^\]]+)\]`)
+	// One tracert hop line: index, up to three probes, then the host.
+	tracertHopRE = regexp.MustCompile(`^\s*(\d+)\.?\s+(.*)$`)
+	// A probe: "<1 ms", "12 ms" or "*".
+	tracertProbeRE = regexp.MustCompile(`<\s*1\s*ms|(\d+)\s*ms|\*`)
+	tracertAddrRE  = regexp.MustCompile(`\[([^\]]+)\]`)
 )
 
-// parsePathping reads the hop list pathping prints before its loss table. The
-// table itself repeats "index address percentage..." lines, so only the block
-// between "Tracing route" and "Computing statistics" is considered.
-func parsePathping(out string) []Hop {
+// parseTracert reads Windows tracert output. A hop is "index, probes, host";
+// probes are "12 ms", "<1 ms" or "*", and a hop that never answered carries no
+// times at all. Parsing stops at "Trace complete." (any language) once hops have
+// been read.
+func parseTracert(out string) []Hop {
 	var hops []Hop
-	inBlock := false
 	for _, line := range splitLines(out) {
 		trimmed := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trimmed, "Tracing route"):
-			inBlock = true
-			continue
-		case strings.HasPrefix(trimmed, "Computing statistics"):
-			return hops
-		}
-		if !inBlock || trimmed == "" {
+		if trimmed == "" {
 			continue
 		}
-		fields := strings.Fields(trimmed)
-		if len(fields) < 2 {
+		m := tracertHopRE.FindStringSubmatch(trimmed)
+		if m == nil {
+			if len(hops) > 0 {
+				break // "Trace complete." and friends
+			}
 			continue
 		}
-		idx, err := strconv.Atoi(fields[0])
+		idx, err := strconv.Atoi(m[1])
 		if err != nil {
 			continue
 		}
-		host := "*"
-		if m := pathpingIPRE.FindStringSubmatch(trimmed); m != nil {
-			host = m[1]
-		} else if ip := net.ParseIP(fields[1]); ip != nil {
-			host = fields[1]
+		body := m[2]
+
+		// Consume the leading probes; the first non-probe token starts the host.
+		var times []float64
+		rest := strings.TrimSpace(body)
+		for {
+			if rest == "" {
+				break
+			}
+			loc := tracertProbeRE.FindStringIndex(rest)
+			if loc == nil || loc[0] != 0 {
+				break // host (or "Request timed out.") begins here
+			}
+			probe := rest[:loc[1]]
+			rest = strings.TrimSpace(rest[loc[1]:])
+			if probe == "*" {
+				continue
+			}
+			// "<1 ms" means under a millisecond: report it as 0.
+			lessThan := strings.HasPrefix(strings.ReplaceAll(probe, " ", ""), "<")
+			num := strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(probe, " ", ""), "<"), "ms")
+			v, err := strconv.ParseFloat(num, 64)
+			if err != nil {
+				continue
+			}
+			if lessThan {
+				v = 0
+			}
+			times = append(times, v)
 		}
-		hops = append(hops, Hop{Index: idx, Host: host})
+
+		hop := Hop{Index: idx, Host: "*"}
+		if rest != "" && !strings.HasPrefix(rest, "*") {
+			if am := tracertAddrRE.FindStringSubmatch(rest); am != nil {
+				hop.Host = am[1]
+			} else if ip := net.ParseIP(strings.Fields(rest)[0]); ip != nil {
+				hop.Host = ip.String()
+			} else if len(times) > 0 {
+				hop.Host = strings.Fields(rest)[0]
+			}
+			// Otherwise it is a localized timeout text: keep the "*".
+		}
+
+		if len(times) > 0 {
+			min, max, sum := times[0], times[0], 0.0
+			for _, v := range times {
+				if v < min {
+					min = v
+				}
+				if v > max {
+					max = v
+				}
+				sum += v
+			}
+			hop.Sent, hop.Recv = len(times), len(times)
+			hop.Best, hop.Worst = min, max
+			hop.Avg = sum / float64(len(times))
+			hop.Last = times[len(times)-1]
+		}
+		hops = append(hops, hop)
 	}
 	return hops
 }
+
+// tracertMs reads a "12 ms", "12ms" or "<1 ms" field.
+func tracertMs(field string) (float64, bool) {
+	f := strings.TrimPrefix(strings.ToLower(field), "<")
+	f = strings.TrimSuffix(f, "ms")
+	f = strings.TrimSpace(f)
+	if f == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(f, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func startsWithDigit(s string) bool {
+	return s != "" && s[0] >= '0' && s[0] <= '9'
+}
+
+// atoiOrdinal parses "3" or a leading "3" from a dotted ordinal ("3.").
+func atoiOrdinal(s string) (int, error) {
+	return strconv.Atoi(strings.TrimSuffix(s, "."))
+}
+
+// parsePathping reads the hop list pathping prints before its loss table. The
+// table below repeats "index address percentage..." rows, so parsing stops at
+// the first blank line after the route, or when the statistics header shows up.
+// Neither the header nor the language is relied on: Windows ships pathping in
+// pt-BR, de-DE, ...
+func parsePathping(out string) []Hop {
+	var hops []Hop
+	started := false
+	for _, line := range splitLines(out) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if started {
+				return hops
+			}
+			continue
+		}
+		if !startsWithDigit(trimmed) {
+			continue // banner ("Tracing route..."), or the statistics header
+		}
+
+		fields := strings.Fields(trimmed)
+		idx, err := atoiOrdinal(fields[0])
+		if err != nil {
+			continue
+		}
+		started = true
+
+		hop := Hop{Index: idx, Host: "*"}
+		for _, f := range fields[1:] {
+			if f == "*" {
+				continue
+			}
+			if ip := net.ParseIP(strings.Trim(f, "[]")); ip != nil {
+				hop.Host = ip.String()
+				break
+			}
+			if m := pathpingIPRE.FindStringSubmatch(trimmed); m != nil {
+				hop.Host = m[1]
+				break
+			}
+		}
+		hops = append(hops, hop)
+	}
+	return hops
+}
+
+var pathpingIPRE = regexp.MustCompile(`\[([^\]]+)\]`)
 
 func splitLines(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
