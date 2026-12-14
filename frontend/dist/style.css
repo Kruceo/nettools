@@ -65,6 +65,58 @@ body.mac .titlebar { padding-left: 84px; }
   margin: 0;
 }
 
+/* ---------- version label ---------- */
+.version {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  cursor: default;
+  transition: color 0.14s, border-color 0.14s, background 0.14s;
+  --wails-draggable: no-drag;
+}
+
+.version:hover { color: var(--text); border-color: #3f4a60; }
+
+/* When a newer release exists the label turns orange and pulses, and becomes a
+   link to it. The animation respects prefers-reduced-motion below. */
+.version.outdated {
+  color: var(--warn);
+  border-color: rgb(251 191 36 / 55%);
+  background: rgb(251 191 36 / 10%);
+  cursor: pointer;
+  animation: version-pulse 1.9s ease-in-out infinite;
+}
+
+.version.outdated:hover {
+  color: #fde68a;
+  border-color: var(--warn);
+  background: rgb(251 191 36 / 18%);
+}
+
+.version.outdated::after {
+  content: "↑";
+  font-size: 11px;
+  line-height: 1;
+}
+
+@keyframes version-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(251 191 36 / 0%); }
+  50% { box-shadow: 0 0 0 4px rgb(251 191 36 / 14%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version.outdated { animation: none; }
+}
+
 .tabs {
   display: flex;
   gap: 2px;

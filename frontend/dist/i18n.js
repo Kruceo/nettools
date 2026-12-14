@@ -95,6 +95,11 @@ const I18N = {
       "msg.csvSavedGeneric": "CSV saved to %s",
       "msg.tcpSum": "SUM %s:%d  sent:%d recv:%d loss:%s  rtt(min/avg/max): %s / %s / %s",
       "msg.lang": "Language",
+
+      "version.title": "Version",
+      "version.upToDate": "Version %s — up to date",
+      "version.updateAvailable": "Version %s available — click to open",
+      "version.current": "Version %s",
     },
     "pt-BR": {
       "tabs.tcp": "TCP Ping",
@@ -184,6 +189,11 @@ const I18N = {
       "msg.csvSavedGeneric": "CSV salvo em %s",
       "msg.tcpSum": "SUM %s:%d  env:%d recv:%d perda:%s  rtt(min/med/max): %s / %s / %s",
       "msg.lang": "Idioma",
+
+      "version.title": "Versão",
+      "version.upToDate": "Versão %s — atualizada",
+      "version.updateAvailable": "Versão %s disponível — clique para abrir",
+      "version.current": "Versão %s",
     },
   },
 };
@@ -221,7 +231,9 @@ function applyLang(lang) {
     el.placeholder = t(el.dataset.i18nPh);
   });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-    el.title = t(el.dataset.i18nTitle);
+    // An element may manage its own title dynamically (the version label does);
+    // only fall back to the static translation when it has none.
+    if (!el.title) el.title = t(el.dataset.i18nTitle);
   });
 
   const select = document.getElementById("langSelect");

@@ -32,8 +32,8 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          wails build -clean -platform windows/amd64 \
-            -ldflags "-s -w -X main.version=${{ inputs.version }}"
+          ldflags="$(VERSION="${{ inputs.version }}" bash scripts/ldflags.sh)"
+          wails build -clean -platform windows/amd64 -ldflags "$ldflags"
 
       - name: Package
         shell: bash

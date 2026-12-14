@@ -67,6 +67,36 @@ $("langSelect").addEventListener("change", (e) => {
   applyLang(e.target.value);
 });
 
+/* ---------------------------- version label ---------------------------- */
+
+const versionUI = {
+  label: $("versionLabel"),
+  text: $("versionText"),
+};
+
+const versionState = { url: "", outdated: false };
+
+function renderVersion(st) {
+  if (!st) return;
+  versionState.url = st.url || "";
+  versionState.outdated = Boolean(st.update_available);
+  versionUI.text.textContent = st.current || "dev";
+  versionUI.label.classList.toggle("outdated", versionState.outdated);
+
+  const title = versionState.outdated
+    ? t("version.updateAvailable", st.latest)
+    : t("version.upToDate", st.current);
+  versionUI.label.title = title;
+  versionUI.label.setAttribute("aria-label", title);
+}
+
+versionUI.label.addEventListener("click", async () => {
+  if (!versionState.outdated || !versionState.url) return;
+  await guard(() => app().OpenRelease(versionState.url), "Open release");
+});
+
+events()("update:status", renderVersion);
+
 /* ------------------------------ TCP PING ------------------------------ */
 
 const tcpUI = {
@@ -527,4 +557,9 @@ applyLang(detectLang());
 guard(async () => {
   const info = await app().Info();
   document.body.classList.toggle("mac", info.os === "macOS");
+  versionUI.text.textContent = info.version || "dev";
 }, "Info");
+
+// Ask once for the update status; the backend keeps checking on its own and
+// pushes "update:status" whenever the answer changes.
+guard(() => app().VersionStatus(false).then(renderVersion), "Version");

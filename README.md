@@ -8,8 +8,7 @@ window, system webview, no browser). Go rewrite of the original
 |---|---|
 | **TCP Ping** | TCP connect to N hosts × M ports (both accept comma-separated lists), K attempts each, with interval, timeout and concurrency. Live attempt streaming, min/avg/max/loss summary, CSV export. |
 | **MTR** | WinMTR-style live path trace: rounds repeat every second and fold into accumulated per-hop statistics (loss, sent/recv, best/avg/worst, stdev, last). Uses `mtr` when usable, falling back to `traceroute` and `tracepath` (on Windows: `mtr`, then `pathping`). |
-| **ICMP Discovery** | Splits a CIDR into /24 subnets and finds the first IP answering ping on each one, with progress, cancellation and CSV export. |
-| **Diagnostics** | Full report for a target: local interfaces, DNS servers, resolution + reverse DNS, 20-packet ping, TCP probe on a given port, traceroute and port 80/443 tests. Saves to `.txt`. |
+| **ICMP Discovery** | Splits a CIDR into /24 subnets and finds the first IP answering ping on each one, with progress, cancellation and CSV export. || **Diagnostics** | Full report for a target: local interfaces, DNS servers, resolution + reverse DNS, 20-packet ping, TCP probe on a given port, traceroute and port 80/443 tests. Saves to `.txt`. |
 
 The interface ships in **English (US)** and **Brazilian Portuguese**. The
 language picker sits in the title bar, defaults to the system language and is
@@ -36,8 +35,33 @@ make test          # go test ./...
 make lint          # vet + gofmt
 make gui           # desktop app for the host machine (needs the wails CLI)
 make package       # app packaged into dist/
-make dev           # app with live frontend reload
+make dev           # app with frontend live reload
 ```
+
+### Build args
+
+The version label in the title bar and its update check are configured at build
+time — no code change needed. `scripts/ldflags.sh` turns these variables into
+`-ldflags` (the Makefile and both CI workflows use it):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VERSION` | `git describe` | Version shown in the title bar |
+| `UPDATES_API` | `https://api.github.com/repos/Kruceo/nettools/releases` | Releases endpoint polled for `/latest` |
+| `NEW_VERSION_URL` | `.../releases/tag/{version}` | Opened when the label is clicked; `{version}` is the newest tag |
+| `UPDATE_CHECK_MINUTES` | `360` | Re-check interval; `0` disables it |
+| `APP_NAME` | `Net Tools` | Product name |
+
+```bash
+VERSION=v1.4.0 \
+UPDATES_API=https://api.github.com/repos/me/nettools/releases \
+NEW_VERSION_URL='https://example.com/download/{version}' \
+make gui
+```
+
+When the running build is older than the latest published release, the label
+turns orange and pulses; clicking it opens `NEW_VERSION_URL`. A build without a
+semver version (a plain `dev`) never reports an update.
 
 ## Versioning & releases
 

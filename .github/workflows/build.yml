@@ -84,11 +84,15 @@ jobs:
           [[ "$version" == v* ]] || version="0.0.0-${GITHUB_SHA::7}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+          # build args: VERSION, UPDATES_API, NEW_VERSION_URL, APP_NAME,
+          # UPDATE_CHECK_MINUTES (see scripts/ldflags.sh)
+          ldflags="$(VERSION="$version" bash scripts/ldflags.sh)"
+
           # WebKitGTK 4.1 on Ubuntu 24.04+ (4.0 is gone).
           tags=""
           [ "${{ matrix.goos }}" = "linux" ] && tags="-tags webkit2_41"
           wails build -clean -platform "${{ matrix.goos }}/${{ matrix.goarch }}" \
-            $tags -ldflags "-s -w -X main.version=${version}"
+            $tags -ldflags "$ldflags"
 
       - name: Package
         shell: bash

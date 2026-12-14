@@ -18,6 +18,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"nettools/internal/i18n"
+	"nettools/internal/update"
 )
 
 //go:embed all:frontend/dist
@@ -64,6 +65,9 @@ type App struct {
 
 	// emitFn broadcasts an event; tests swap it for a recorder.
 	emitFn func(name string, data ...any)
+
+	// checker backs the version label; created on first use.
+	checker *update.Checker
 }
 
 // runToken tracks one cancellable job.
@@ -77,7 +81,10 @@ type runToken struct {
 // NewApp creates the bound app.
 func NewApp() *App { return &App{} }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.startUpdateWatch()
+}
 
 func (a *App) shutdown(context.Context) {
 	a.cancelAll()
@@ -189,10 +196,12 @@ func (a *App) SaveText(defaultName, content, lang string) (string, error) {
 
 // HostInfo reports host details for the UI.
 type HostInfo struct {
-	OS string `json:"os"`
+	OS      string `json:"os"`
+	Version string `json:"version"`
+	AppName string `json:"app"`
 }
 
 // Info returns static host information.
 func (a *App) Info() HostInfo {
-	return HostInfo{OS: osName()}
+	return HostInfo{OS: osName(), Version: version, AppName: appName}
 }

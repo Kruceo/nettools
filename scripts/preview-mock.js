@@ -15,7 +15,18 @@
   window.go = {
     main: {
       App: {
-        Info: async () => ({ os: "macOS" }),
+        Info: async () => ({ os: "macOS", version: "1.3.4", app: "Net Tools" }),
+        VersionStatus: async () => ({
+          current: "1.3.4",
+          latest: "v1.3.5",
+          update_available: true,
+          url: "https://github.com/Kruceo/nettools/releases/tag/v1.3.5",
+          checked_at: Math.floor(Date.now() / 1000),
+        }),
+        OpenRelease: async (u) => {
+          // Record the call where tests and a curious developer can see it.
+          document.body.dataset.openedUrl = u;
+        },
         Subnets: async () => 4,
         StartDiagnostic: async () => {
           (async () => {

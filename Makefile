@@ -1,7 +1,9 @@
 GOHOSTOS   := $(shell go env GOHOSTOS)
 GOHOSTARCH := $(shell go env GOHOSTARCH)
 VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS    := -s -w -X main.version=$(VERSION)
+# Build args live in scripts/ldflags.sh: VERSION, UPDATES_API, NEW_VERSION_URL,
+# APP_NAME and UPDATE_CHECK_MINUTES override the defaults in version.go.
+LDFLAGS    := $(shell VERSION=$(VERSION) ./scripts/ldflags.sh)
 
 BIN     := build/bin
 DIST    := dist
