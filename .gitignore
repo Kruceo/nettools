@@ -1,0 +1,12 @@
+# build output
+/build/bin/
+/dist/
+
+# wails codegen
+frontend/wailsjs/
+
+# local binary
+/nettools
+
+# OS noise
+.DS_Store

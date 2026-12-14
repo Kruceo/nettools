@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Net Tools</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="titlebar">
+        <div class="brand">
+          <span class="dot"></span>
+          <h1>Net Tools</h1>
+          <span class="sub" id="hostInfo">—</span>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="tcp" role="tab">TCP Ping</button>
+          <button class="tab" data-tab="icmp" role="tab">Discovery ICMP</button>
+          <button class="tab" data-tab="diag" role="tab">Diagnóstico</button>
+        </nav>
+      </header>
+
+      <main>
+        <!-- ============ TCP PING ============ -->
+        <section class="pane active" id="pane-tcp">
+          <form class="controls" id="tcpForm">
+            <label class="field wide">
+              <span>Host <em>(separados por vírgula)</em></span>
+              <input id="tcpHosts" value="8.8.8.8" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>Portas</span>
+              <input id="tcpPorts" value="443" spellcheck="false" />
+            </label>
+            <label class="field narrow">
+              <span>Tentativas</span>
+              <input id="tcpCount" type="number" min="1" value="10" />
+            </label>
+            <label class="field narrow">
+              <span>Intervalo (s)</span>
+              <input id="tcpInterval" type="number" min="0" step="0.1" value="1" />
+            </label>
+            <label class="field narrow">
+              <span>Timeout (s)</span>
+              <input id="tcpTimeout" type="number" min="0.1" step="0.1" value="3" />
+            </label>
+            <label class="field narrow">
+              <span>Concorrência</span>
+              <input id="tcpWorkers" type="number" min="1" value="200" />
+            </label>
+            <div class="actions">
+              <button class="primary" type="submit" id="tcpStart">Iniciar</button>
+              <button type="button" id="tcpCancel" disabled>Cancelar</button>
+              <button type="button" id="tcpExport" disabled>Exportar CSV</button>
+            </div>
+          </form>
+
+          <div class="progressrow">
+            <div class="bar"><i id="tcpBar"></i></div>
+            <span class="status" id="tcpStatus">Pronto</span>
+          </div>
+
+          <div class="split">
+            <div class="pane-title">
+              <h2>Log de tentativas</h2>
+              <span class="counter" id="tcpCounter"></span>
+            </div>
+            <pre class="log" id="tcpLog" aria-live="polite"></pre>
+            <div class="pane-title">
+              <h2>Resumo por host:porta</h2>
+            </div>
+            <div class="tablewrap">
+              <table id="tcpTable">
+                <thead>
+                  <tr>
+                    <th>Host</th><th>Porta</th><th>Env</th><th>Recv</th>
+                    <th>Perda</th><th>Mín</th><th>Méd</th><th>Máx</th><th>Último erro</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ DISCOVERY ICMP ============ -->
+        <section class="pane" id="pane-icmp">
+          <form class="controls" id="icmpForm">
+            <label class="field wide">
+              <span>Rede (CIDR) <em>ex: 10.0.0.0/22</em></span>
+              <input id="icmpNetwork" value="192.168.0.0/22" spellcheck="false" />
+            </label>
+            <label class="field narrow">
+              <span>Concorrência</span>
+              <input id="icmpWorkers" type="number" min="1" value="50" />
+            </label>
+            <label class="field narrow">
+              <span>Pacotes/IP</span>
+              <input id="icmpCount" type="number" min="1" value="5" />
+            </label>
+            <label class="field narrow">
+              <span>Timeout (ms)</span>
+              <input id="icmpTimeout" type="number" min="100" step="100" value="1000" />
+            </label>
+            <div class="actions">
+              <button class="primary" type="submit" id="icmpStart">Iniciar</button>
+              <button type="button" id="icmpCancel" disabled>Cancelar</button>
+              <button type="button" id="icmpExport" disabled>Exportar CSV</button>
+            </div>
+          </form>
+
+          <div class="progressrow">
+            <div class="bar"><i id="icmpBar"></i></div>
+            <span class="status" id="icmpStatus">Pronto</span>
+          </div>
+
+          <div class="split">
+            <div class="pane-title">
+              <h2>Resultados por /24</h2>
+              <span class="counter" id="icmpCounter"></span>
+            </div>
+            <div class="tablewrap">
+              <table id="icmpTable">
+                <thead>
+                  <tr><th>Sub-rede</th><th>Status</th><th>IP encontrado</th><th>Tentativas</th><th>Perda</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="pane-title"><h2>Log</h2></div>
+            <pre class="log short" id="icmpLog" aria-live="polite"></pre>
+          </div>
+        </section>
+
+        <!-- ============ DIAGNÓSTICO ============ -->
+        <section class="pane" id="pane-diag">
+          <form class="controls" id="diagForm">
+            <label class="field wide">
+              <span>Alvo <em>domínio, IP ou host:porta</em></span>
+              <input id="diagTarget" placeholder="exemplo.com:8080" spellcheck="false" />
+            </label>
+            <label class="field narrow">
+              <span>Pacotes ICMP</span>
+              <input id="diagPing" type="number" min="1" value="20" />
+            </label>
+            <label class="field narrow">
+              <span>Tentativas TCP</span>
+              <input id="diagTcp" type="number" min="1" value="20" />
+            </label>
+            <label class="field narrow">
+              <span>Testes/porta</span>
+              <input id="diagPorts" type="number" min="1" value="10" />
+            </label>
+            <label class="field narrow">
+              <span>Timeout (s)</span>
+              <input id="diagTimeout" type="number" min="0.1" step="0.1" value="5" />
+            </label>
+            <div class="actions">
+              <button class="primary" type="submit" id="diagStart">Executar</button>
+              <button type="button" id="diagCancel" disabled>Cancelar</button>
+              <button type="button" id="diagSave" disabled>Salvar relatório</button>
+              <button type="button" id="diagClear">Limpar</button>
+            </div>
+          </form>
+
+          <div class="progressrow">
+            <div class="bar indeterminate" id="diagBarWrap"><i id="diagBar"></i></div>
+            <span class="status" id="diagStatus">Pronto</span>
+          </div>
+
+          <div class="split grow">
+            <pre class="report" id="diagReport" aria-live="polite"></pre>
+          </div>
+        </section>
+      </main>
+
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+    <script src="/main.js"></script>
+  </body>
+</html>

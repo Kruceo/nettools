@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "nettools",
+  "outputfilename": "nettools",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "assetdir": "frontend/dist",
+  "author": {
+    "name": "Rafael"
+  },
+  "info": {
+    "productName": "Net Tools",
+    "productVersion": "1.0.0",
+    "comments": "TCP Ping, Discovery ICMP e Diagnóstico de Rede"
+  }
+}

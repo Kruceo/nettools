@@ -1,0 +1,11 @@
+{
+  "keys": {
+    "patch": ["fix", "docs", "style", "refactor", "perf"],
+    "minor": ["feat", "feature", "update"],
+    "major": ["release", "breaking"]
+  },
+  "commands": {
+    "before": [],
+    "after": ["git tag \"v$version$\" 2>/dev/null || true"]
+  }
+}
