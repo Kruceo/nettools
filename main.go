@@ -8,6 +8,7 @@ import (
 
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -60,10 +61,18 @@ type App struct {
 	tcp       *runToken
 	diagRun   *runToken
 	mtr       *runToken
+
+	// emitFn broadcasts an event; tests swap it for a recorder.
+	emitFn func(name string, data ...any)
 }
 
 // runToken tracks one cancellable job.
-type runToken struct{ cancel context.CancelFunc }
+type runToken struct {
+	cancel context.CancelFunc
+	// superseded is set when another run takes over the slot. A cancelled run
+	// still reports its own end; only a replaced one must stay quiet.
+	superseded atomic.Bool
+}
 
 // NewApp creates the bound app.
 func NewApp() *App { return &App{} }
@@ -87,8 +96,9 @@ func (a *App) cancelAll() {
 }
 
 // setRun cancels any previous run in the slot and registers the new one. The
-// returned release function reports whether this run still owned the slot (so a
-// superseded run can stay quiet instead of emitting stale terminal events).
+// returned release function reports whether this run still owns its slot: a run
+// replaced by a newer one reports false and stays quiet, while a cancelled run
+// (whose slot was cleared) still reports true so it can emit its terminal event.
 func (a *App) setRun(slot **runToken) (context.Context, func() bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	token := &runToken{cancel: cancel}
@@ -98,22 +108,26 @@ func (a *App) setRun(slot **runToken) (context.Context, func() bool) {
 	*slot = token
 	a.mu.Unlock()
 	if prev != nil {
+		prev.superseded.Store(true)
 		prev.cancel()
 	}
 
 	return ctx, func() bool {
 		a.mu.Lock()
-		owner := *slot == token
-		if owner {
+		if *slot == token {
 			*slot = nil
 		}
 		a.mu.Unlock()
 		cancel()
-		return owner
+		return !token.superseded.Load()
 	}
 }
 
 func (a *App) emit(name string, data ...any) {
+	if a.emitFn != nil {
+		a.emitFn(name, data...)
+		return
+	}
 	wruntime.EventsEmit(a.ctx, name, data...)
 }
 
