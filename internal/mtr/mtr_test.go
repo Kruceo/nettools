@@ -46,6 +46,26 @@ func TestParseTraceroute(t *testing.T) {
 	}
 }
 
+// A single timeout probe (traceroute -q 1) prints just "N  *", with no trailing
+// columns; those hops must still show up so the live table keeps its rows.
+func TestParseTracerouteSingleTimeout(t *testing.T) {
+	out := `traceroute to 1.1.1.1 (1.1.1.1), 20 hops max, 40 byte packets
+ 1  192.168.1.1  2.369 ms
+ 2  *
+ 3  1.1.1.1  20.229 ms
+`
+	hops := parseTraceroute(out)
+	if len(hops) != 3 {
+		t.Fatalf("got %d hops, want 3: %+v", len(hops), hops)
+	}
+	if hops[1].Index != 2 || hops[1].Host != "*" {
+		t.Errorf("hop 2 = %+v, want a timeout", hops[1])
+	}
+	if hops[2].Host != "1.1.1.1" || hops[2].Last != 20.229 {
+		t.Errorf("hop 3 = %+v", hops[2])
+	}
+}
+
 func TestParseTracepath(t *testing.T) {
 	out := ` 1?: [LOCALHOST]                      pmtu 1500
  1:  192.168.1.1                                           1.234ms

@@ -74,6 +74,8 @@ func Stream(ctx context.Context, timeout time.Duration, onLine func(string), nam
 	cmd := exec.CommandContext(ctx, name, args...)
 	hide(cmd)
 
+	// stdout and stderr both go to the pipe: some tools (BSD traceroute, for
+	// instance) write their entire report to stderr.
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
 	cmd.Stderr = pw

@@ -11,13 +11,14 @@ import (
 // MTRRequest configures a trace from the UI.
 type MTRRequest struct {
 	Target string `json:"target"`
-	Cycles int    `json:"cycles"`
+	Rounds int    `json:"rounds"` // 0 means keep tracing until cancelled
 	MaxHop int    `json:"maxHop"`
 	Lang   string `json:"lang"`
 }
 
-// StartMTR traces the path to the target. Raw output streams on "mtr:line",
-// the parsed hop table on "mtr:done" and failures on "mtr:error".
+// StartMTR traces the path to the target in a loop, WinMTR style: every round
+// folds into accumulated per-hop statistics, emitted on "mtr:stats" so the table
+// updates live. Raw tool output streams on "mtr:line"; "mtr:done" ends the run.
 func (a *App) StartMTR(req MTRRequest) error {
 	ui := i18n.UITexts(i18n.Parse(req.Lang))
 	if strings.TrimSpace(req.Target) == "" {
@@ -26,26 +27,35 @@ func (a *App) StartMTR(req MTRRequest) error {
 
 	ctx, release := a.setRun(&a.mtr)
 	go func() {
-		var hops []mtr.Hop
+		rounds := 0
 		var tool string
 		defer func() {
-			release()
-			a.emit("mtr:done", hops, tool)
+			if !release() {
+				return // superseded by a newer run: stay silent
+			}
+			if ctx.Err() != nil {
+				a.emit("mtr:cancelled")
+				return
+			}
+			a.emit("mtr:done", rounds, tool)
 		}()
 
 		opt := mtr.Options{
 			Target: req.Target,
-			Cycles: req.Cycles,
+			Cycles: req.Rounds,
 			MaxHop: req.MaxHop,
 			IPv6:   strings.Count(req.Target, ":") > 1,
 		}
-		var err error
-		hops, tool, err = mtr.Trace(ctx, opt, func(line string) {
-			a.emit("mtr:line", line)
-		})
+		err := mtr.TraceLive(ctx, opt,
+			func(st mtr.LiveStats) {
+				rounds = st.Rounds
+				tool = st.Tool
+				a.emit("mtr:stats", st.Hops, st.Rounds)
+			},
+			func(line string) { a.emit("mtr:line", line) },
+		)
 		if err != nil && ctx.Err() == nil {
 			a.emit("mtr:error", err.Error())
-			hops = nil
 		}
 	}()
 	return nil

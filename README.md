@@ -7,7 +7,7 @@ window, system webview, no browser). Go rewrite of the original
 | Tool | What it does |
 |---|---|
 | **TCP Ping** | TCP connect to N hosts × M ports (both accept comma-separated lists), K attempts each, with interval, timeout and concurrency. Live attempt streaming, min/avg/max/loss summary, CSV export. |
-| **MTR** | Hop-by-hop path trace with per-hop loss and latency. Uses `mtr` when installed, falling back to `traceroute` and `tracepath` (on Windows: `mtr`, then `pathping`). Raw output streams live; parsed hops land in the table. |
+| **MTR** | WinMTR-style live path trace: rounds repeat every second and fold into accumulated per-hop statistics (loss, sent/recv, best/avg/worst, stdev, last). Uses `mtr` when usable, falling back to `traceroute` and `tracepath` (on Windows: `mtr`, then `pathping`). |
 | **ICMP Discovery** | Splits a CIDR into /24 subnets and finds the first IP answering ping on each one, with progress, cancellation and CSV export. |
 | **Diagnostics** | Full report for a target: local interfaces, DNS servers, resolution + reverse DNS, 20-packet ping, TCP probe on a given port, traceroute and port 80/443 tests. Saves to `.txt`. |
 
@@ -97,6 +97,8 @@ diagnostics results.
   milliseconds on macOS and seconds on Linux; `-w` caps the total time.
 - MTR needs a privileged helper for its own probing. Without `mtr` installed
   (or without its permissions) the app transparently uses `traceroute` /
-  `tracepath` / `pathping`.
+  `tracepath` / `pathping`, one round at a time.
+- Input labels carry a small `i` icon; hover or focus it for the hint (comma
+  separated lists, CIDR form, accepted targets).
 - On Windows, helper processes run with `HideWindow` so no console flashes.
 - ICMP Discovery is IPv4 only; Diagnostics accepts IPv6 (including `[::1]:443`).

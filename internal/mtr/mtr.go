@@ -16,9 +16,17 @@ import (
 
 // Defaults for a run.
 const (
-	DefaultCycles = 10
-	DefaultMaxHop = 30
+	DefaultCycles  = 10
+	DefaultMaxHop  = 30
+	DefaultTimeout = 5 * time.Second
+	DefaultRounds  = 20
 )
+
+// errNoTarget is returned when the target is blank.
+var errNoTarget = fmt.Errorf("informe o host")
+
+// errNoTool is returned when no trace tool is installed.
+var errNoTool = fmt.Errorf("nenhuma ferramenta de MTR/traceroute disponível (mtr, traceroute, tracepath, pathping)")
 
 // Hop is one entry in the path.
 type Hop struct {
@@ -26,56 +34,63 @@ type Hop struct {
 	Host  string  `json:"host"`  // address, or "*" when every probe timed out
 	Loss  float64 `json:"loss"`  // percentage
 	Sent  int     `json:"sent"`  // probes sent to this hop; 0 when unknown
+	Recv  int     `json:"recv"`  // probes answered by this hop; 0 when unknown
 	Last  float64 `json:"last"`  // ms
 	Avg   float64 `json:"avg"`   // ms
 	Best  float64 `json:"best"`  // ms
 	Worst float64 `json:"worst"` // ms
+	StDev float64 `json:"stdev"` // ms
 }
 
 // Options configures a trace.
 type Options struct {
-	Target  string
-	Cycles  int
-	MaxHop  int
-	IPv6    bool
-	Timeout time.Duration
+	Target   string
+	Cycles   int
+	MaxHop   int
+	IPv6     bool
+	Timeout  time.Duration
+	Interval time.Duration
+}
+
+// toolDef is one external traceroute-family tool.
+type toolDef struct {
+	name  string
+	args  func(Options) []string
+	parse func(string) []Hop
+}
+
+// allTools lists the tools by preference for the current OS.
+func allTools() []toolDef {
+	if runtime.GOOS == "windows" {
+		return []toolDef{
+			{"mtr", mtrArgs, parseMtrReport},
+			{"pathping", func(o Options) []string {
+				return []string{"-h", strconv.Itoa(o.MaxHop), "-q", "5", o.Target}
+			}, parsePathping},
+		}
+	}
+	return []toolDef{
+		{"mtr", mtrArgs, parseMtrReport},
+		{"traceroute", tracerouteArgs, parseTraceroute},
+		{"tracepath", func(o Options) []string { return []string{o.Target} }, parseTracepath},
+	}
 }
 
 // Trace streams raw output through onLine (may be nil) and resolves the hops
 // visible in it. It tries mtr first, then traceroute, then pathping on Windows.
 func Trace(ctx context.Context, opt Options, onLine func(string)) ([]Hop, string, error) {
-	if strings.TrimSpace(opt.Target) == "" {
-		return nil, "", fmt.Errorf("informe o host")
+	if err := opt.normalize(); err != nil {
+		return nil, "", err
 	}
 	if opt.Cycles < 1 {
 		opt.Cycles = DefaultCycles
 	}
-	if opt.MaxHop < 1 {
-		opt.MaxHop = DefaultMaxHop
-	}
-	if opt.Timeout <= 0 {
-		opt.Timeout = 5 * time.Second
-	}
 
-	var attempts []attempt
-	if runtime.GOOS == "windows" {
-		attempts = []attempt{
-			{"mtr", mtrArgs(opt), parseMtrReport},
-			{"pathping", []string{"-h", strconv.Itoa(opt.MaxHop), "-q", "5", opt.Target}, parsePathping},
-		}
-	} else {
-		attempts = []attempt{
-			{"mtr", mtrArgs(opt), parseMtrReport},
-			{"traceroute", tracerouteArgs(opt), parseTraceroute},
-			{"tracepath", []string{opt.Target}, parseTracepath},
-		}
-	}
-
-	for _, at := range attempts {
+	for _, at := range allTools() {
 		if !execx.Available(at.name) {
 			continue
 		}
-		res := execx.Stream(ctx, 0, onLine, at.name, at.args...)
+		res := execx.Stream(ctx, 0, onLine, at.name, at.args(opt)...)
 		if ctx.Err() != nil {
 			return nil, at.name, ctx.Err()
 		}
@@ -113,9 +128,19 @@ func tracerouteArgs(opt Options) []string {
 	return append(args, opt.Target)
 }
 
+// traceRoundArgs asks traceroute for a single probe per hop, so a round is
+// quick enough to repeat every second like WinMTR does.
+func traceRoundArgs(o Options) []string {
+	args := []string{"-n", "-q", "1", "-m", strconv.Itoa(o.MaxHop), "-w", "2"}
+	if o.IPv6 {
+		args = append(args, "-6")
+	}
+	return append(args, o.Target)
+}
+
 var (
 	mtrHopRE   = regexp.MustCompile(`^\s*(\d+)\.\|--\s+(\S+)\s+([\d.]+%)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)`)
-	traceHopRE = regexp.MustCompile(`^\s*(\d+)\s+(\S+)\s+(.*)$`)
+	traceHopRE = regexp.MustCompile(`^\s*(\d+)\s+(\S+)(?:\s+(.*))?$`)
 	traceMsRE  = regexp.MustCompile(`([\d.]+)\s*ms`)
 )
 

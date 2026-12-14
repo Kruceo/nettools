@@ -87,8 +87,9 @@ func (a *App) cancelAll() {
 }
 
 // setRun cancels any previous run in the slot and registers the new one. The
-// returned release function clears the slot only while it still owns it.
-func (a *App) setRun(slot **runToken) (context.Context, func()) {
+// returned release function reports whether this run still owned the slot (so a
+// superseded run can stay quiet instead of emitting stale terminal events).
+func (a *App) setRun(slot **runToken) (context.Context, func() bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	token := &runToken{cancel: cancel}
 
@@ -100,13 +101,15 @@ func (a *App) setRun(slot **runToken) (context.Context, func()) {
 		prev.cancel()
 	}
 
-	return ctx, func() {
+	return ctx, func() bool {
 		a.mu.Lock()
-		if *slot == token {
+		owner := *slot == token
+		if owner {
 			*slot = nil
 		}
 		a.mu.Unlock()
 		cancel()
+		return owner
 	}
 }
 

@@ -2,6 +2,7 @@
 // It fakes window.go and window.runtime.EventsOn with synthetic data.
 (() => {
   const listeners = {};
+  let mtrToken = 0;
   const emit = (name, ...args) => (listeners[name] || []).forEach((fn) => fn(...args));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -60,25 +61,45 @@
           })();
         },
         StartMTR: async (req) => {
+          // Only the newest session may emit: a superseded one stops quietly,
+          // mirroring how the Go side ignores stale runs.
+          const token = ++mtrToken;
           (async () => {
-            const lines = [
-              `Start: traceroute -n -q 3 -m ${req?.maxHop ?? 30} ${req?.target ?? "1.1.1.1"}`,
-              " 1  192.168.1.1  1.234 ms  1.111 ms  1.000 ms",
-              " 2  * * *",
-              " 3  10.0.0.1  8.500 ms  9.100 ms  22.400 ms",
-              " 4  1.1.1.1  10.200 ms  10.500 ms  11.000 ms",
+            const base = [
+              { index: 1, host: "192.168.1.1", rtt: 1.1 },
+              { index: 2, host: "*", rtt: 0 },
+              { index: 3, host: "10.0.0.1", rtt: 8.6 },
+              { index: 4, host: "1.1.1.1", rtt: 10.4 },
             ];
-            for (const line of lines) {
-              await sleep(220);
-              emit("mtr:line", line);
+            const acc = new Map();
+            for (let round = 1; round <= 12; round++) {
+              await sleep(700);
+              if (token !== mtrToken) return;
+              emit("mtr:line", `round ${round}: ${req?.target ?? "1.1.1.1"}`);
+              const hops = base.map((h) => {
+                const st = acc.get(h.index) || {
+                  index: h.index, host: h.host, sent: 0, recv: 0,
+                  last: 0, avg: 0, best: Infinity, worst: 0, stdev: 0,
+                };
+                st.sent++;
+                if (h.rtt > 0) {
+                  // Vary the RTT a little so the deviations look real.
+                  const rtt = h.rtt + (Math.random() - 0.5) * 1.6;
+                  st.recv++;
+                  st.last = rtt;
+                  st.avg = (st.avg * (st.recv - 1) + rtt) / st.recv;
+                  st.best = Math.min(st.best, rtt);
+                  st.worst = Math.max(st.worst, rtt);
+                  st.stdev = Math.abs(st.worst - st.best) / 2;
+                }
+                st.loss = st.sent ? (100 * (st.sent - st.recv)) / st.sent : 0;
+                if (!st.recv) { st.host = "*"; st.best = 0; }
+                acc.set(h.index, st);
+                return { ...st };
+              });
+              emit("mtr:stats", hops, round);
             }
-            emit("mtr:tool", "traceroute");
-            emit("mtr:done", [
-              { index: 1, host: "192.168.1.1", loss: 0, sent: 3, last: 1.0, avg: 1.115, best: 1.0, worst: 1.234 },
-              { index: 2, host: "*", loss: 100, sent: 0, last: 0, avg: 0, best: 0, worst: 0 },
-              { index: 3, host: "10.0.0.1", loss: 0, sent: 3, last: 22.4, avg: 13.33, best: 8.5, worst: 22.4 },
-              { index: 4, host: "1.1.1.1", loss: 0, sent: 3, last: 11.0, avg: 10.57, best: 10.2, worst: 11.0 },
-            ], "traceroute");
+            emit("mtr:done", 12);
           })();
         },
         StartDiscovery: async () => {
@@ -97,7 +118,11 @@
             emit("discovery:done");
           })();
         },
-        Cancel: async () => {},
+        Cancel: async () => {
+          // A real cancel supersedes every run; the MTR loop stops and reports.
+          mtrToken++;
+          emit("mtr:cancelled");
+        },
         SaveCSV: async (n) => "/tmp/" + n,
         SaveText: async (n) => "/tmp/" + n,
       },

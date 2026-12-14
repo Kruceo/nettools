@@ -17,12 +17,16 @@ function toast(msg, isError = false) {
   toast._t = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
+// FAILED marks a rejected guard() call. Bound methods that return nothing
+// resolve to undefined, so undefined cannot double as the error signal.
+const FAILED = Symbol("failed");
+
 async function guard(fn, label) {
   try {
     return await fn();
   } catch (err) {
     toast(`${label}: ${err?.message ?? err}`, true);
-    return undefined;
+    return FAILED;
   }
 }
 
@@ -115,7 +119,7 @@ tcpUI.form.addEventListener("submit", async (e) => {
       }),
     "TCP ping",
   );
-  if (ok === undefined) {
+  if (ok === FAILED) {
     tcpUI.status.textContent = t("common.ready");
     return;
   }
@@ -194,7 +198,7 @@ events()("tcp:done", () => {
 const mtrUI = {
   form: $("mtrForm"),
   target: $("mtrTarget"),
-  cycles: $("mtrCycles"),
+  interval: $("mtrInterval"),
   maxHop: $("mtrMaxHop"),
   start: $("mtrStart"),
   cancel: $("mtrCancel"),
@@ -205,9 +209,44 @@ const mtrUI = {
   table: $("mtrTable").querySelector("tbody"),
 };
 
+const mtrState = { rounds: 0, running: false };
+
 function mtrAppend(line) {
   mtrUI.log.textContent += line + "\n";
+  // Keep the pane light on long sessions.
+  const lines = mtrUI.log.textContent.split("\n");
+  if (lines.length > 400) mtrUI.log.textContent = lines.slice(-300).join("\n");
   mtrUI.log.scrollTop = mtrUI.log.scrollHeight;
+}
+
+// lossClass colors a hop the way WinMTR does: loss is what matters.
+function lossClass(loss) {
+  if (loss === 0) return "ok";
+  if (loss < 100) return "warn";
+  return "fail";
+}
+
+// renderHops redraws the accumulated statistics table.
+function renderHops(hops) {
+  mtrUI.table.innerHTML = "";
+  for (const h of hops) {
+    const tr = document.createElement("tr");
+    const dead = h.host === "*" || !h.sent;
+    tr.innerHTML = `
+      <td>${h.index}</td>
+      <td class="${dead ? "muted" : ""}">${h.host}</td>
+      <td class="${lossClass(h.loss)}">${dead ? "100%" : fmt(h.loss, 0, "%")}</td>
+      <td>${h.sent}</td>
+      <td class="${h.recv ? "" : "fail"}">${h.recv}</td>
+      <td>${h.recv ? fmt(h.best, 1) : "—"}</td>
+      <td>${h.recv ? fmt(h.avg, 1) : "—"}</td>
+      <td>${h.recv ? fmt(h.worst, 1) : "—"}</td>
+      <td>${h.recv ? fmt(h.stdev, 1) : "—"}</td>
+      <td>${h.recv ? fmt(h.last, 1) : "—"}</td>`;
+    mtrUI.table.appendChild(tr);
+  }
+  const hopCount = mtrUI.table.children.length;
+  mtrUI.counter.textContent = t("mtr.rounds", mtrState.rounds, hopCount);
 }
 
 mtrUI.form.addEventListener("submit", async (e) => {
@@ -215,6 +254,7 @@ mtrUI.form.addEventListener("submit", async (e) => {
   mtrUI.table.innerHTML = "";
   mtrUI.log.textContent = "";
   mtrUI.counter.textContent = "";
+  mtrState.rounds = 0;
   mtrUI.status.textContent = t("common.running");
   mtrUI.barWrap.classList.remove("done");
 
@@ -222,26 +262,33 @@ mtrUI.form.addEventListener("submit", async (e) => {
     () =>
       app().StartMTR({
         target: mtrUI.target.value,
-        cycles: Number(mtrUI.cycles.value) || 10,
+        rounds: 0, // run until stopped
         maxHop: Number(mtrUI.maxHop.value) || 30,
         lang: I18N.lang,
       }),
     "MTR",
   );
-  if (ok === undefined) {
+  if (ok === FAILED) {
     mtrUI.status.textContent = t("common.ready");
     return;
   }
+  mtrState.running = true;
   mtrUI.start.disabled = true;
   mtrUI.cancel.disabled = false;
 });
 
-mtrUI.cancel.addEventListener("click", () => app().Cancel());
+mtrUI.cancel.addEventListener("click", async () => {
+  mtrUI.cancel.disabled = true;
+  mtrUI.status.textContent = t("common.cancelling");
+  await app().Cancel();
+});
 
 events()("mtr:line", (line) => mtrAppend(line));
 
-events()("mtr:tool", (tool) => {
-  if (tool) mtrAppend(`\n[${tool}]`);
+events()("mtr:stats", (hops, rounds) => {
+  mtrState.rounds = rounds;
+  renderHops(hops || []);
+  mtrUI.status.textContent = t("mtr.running", rounds);
 });
 
 events()("mtr:error", (msg) => {
@@ -249,36 +296,22 @@ events()("mtr:error", (msg) => {
   toast(msg, true);
 });
 
-events()("mtr:done", (hops) => {
+const mtrStop = (label) => {
+  mtrState.running = false;
   mtrUI.start.disabled = false;
   mtrUI.cancel.disabled = true;
   mtrUI.barWrap.classList.add("done");
+  mtrUI.status.textContent = label;
+};
 
-  if (!hops || hops.length === 0) {
-    mtrUI.status.textContent = t("common.completed");
-    mtrAppend(t("mtr.noHops"));
-    return;
-  }
+events()("mtr:cancelled", () => {
+  mtrStop(t("mtr.stopped"));
+  mtrAppend(t("mtr.stopped"));
+});
 
-  mtrUI.table.innerHTML = "";
-  for (const h of hops) {
-    const tr = document.createElement("tr");
-    const lossClass = h.loss === 0 ? "ok" : h.loss < 100 ? "warn" : "fail";
-    const unknown = h.host === "*" || !h.avg;
-    tr.innerHTML = `
-      <td>${h.index}</td>
-      <td>${h.host}</td>
-      <td class="${lossClass}">${unknown ? "—" : fmt(h.loss, 1, "%")}</td>
-      <td>${h.sent || "—"}</td>
-      <td>${unknown ? "—" : fmt(h.last, 1)}</td>
-      <td>${unknown ? "—" : fmt(h.avg, 1)}</td>
-      <td>${unknown ? "—" : fmt(h.best, 1)}</td>
-      <td>${unknown ? "—" : fmt(h.worst, 1)}</td>`;
-    mtrUI.table.appendChild(tr);
-  }
-  mtrUI.counter.textContent = `${hops.length} hops`;
-  mtrUI.status.textContent = t("common.completed");
-  mtrAppend(t("mtr.finished"));
+events()("mtr:done", (rounds) => {
+  mtrStop(t("common.completed"));
+  mtrAppend(t("mtr.finished", rounds ?? mtrState.rounds));
 });
 
 /* --------------------------- DISCOVERY ICMP --------------------------- */
@@ -316,7 +349,7 @@ icmpUI.form.addEventListener("submit", async (e) => {
   icmpUI.status.textContent = t("common.starting");
 
   const n = await guard(() => app().Subnets(icmpUI.network.value), "Network");
-  if (n === undefined) {
+  if (n === FAILED) {
     icmpUI.status.textContent = t("common.ready");
     return;
   }
@@ -332,7 +365,7 @@ icmpUI.form.addEventListener("submit", async (e) => {
       }),
     "Discovery",
   );
-  if (ok === undefined) {
+  if (ok === FAILED) {
     icmpUI.status.textContent = t("common.ready");
     return;
   }
@@ -435,7 +468,7 @@ diagUI.form.addEventListener("submit", async (e) => {
       }),
     "Diagnostics",
   );
-  if (ok === undefined) {
+  if (ok === FAILED) {
     diagUI.status.textContent = t("common.ready");
     return;
   }
