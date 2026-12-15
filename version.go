@@ -11,8 +11,10 @@ package main
 // Keep these as plain strings: -X only works on string variables.
 var (
 	// version is the app version, shown next to the name in the title bar.
-	// Falls back to a dev marker when built without ldflags.
-	version = "dev"
+	// Falls back to a dev marker when built without ldflags. The build workflow
+	// rewrites this line to the pushed tag, so a plain `wails build` from main
+	// reports the released version too.
+	version = "v1.3.2"
 
 	// updatesAPI is the GitHub "releases" endpoint polled to learn about newer
 	// versions. The app appends "/latest", so give the collection URL.
