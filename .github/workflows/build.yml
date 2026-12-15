@@ -1,18 +1,16 @@
 name: build
 
+# Tags are cut by hand (`git tag v1.4.0 && git push origin v1.4.0`); pushing the
+# tag is what builds every platform and publishes the GitHub Release.
 on:
+  push:
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       tag:
         description: "Version tag (vX.Y.Z) to release; leave empty for a plain CI run"
-        required: false
-        type: string
-  workflow_call:
-    inputs:
-      tag:
-        description: "Version tag (vX.Y.Z) being released"
         required: false
         type: string
 
@@ -24,6 +22,42 @@ env:
   VERSION_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The tag is what the build bakes in (via ldflags); this keeps the source
+  # default in version.go in sync, so a plain `make gui` from main shows the
+  # released version too. Never fails the release: a protected main that blocks
+  # the bot push just logs a warning.
+  version-file:
+    name: Sync version.go with the tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Write the tag into version.go and push to main
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME}"
+          current="$(sed -n 's/^[[:space:]]*version = "\(.*\)"/\1/p' version.go)"
+          if [ "$current" = "$version" ]; then
+            echo "version.go already at $version"
+            exit 0
+          fi
+          sed -i "s|^\([[:space:]]*version = \).*|\1\"$version\"|" version.go
+          git diff -- version.go
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "chore: version $version" -- version.go
+          # A protected main can block the push; that only leaves the source
+          # default behind, the release artifacts already carry the tag.
+          git push origin HEAD:main ||
+            echo "::warning::could not push version.go to main (protected branch?)"
+
   test:
     name: Tests and lint
     runs-on: ubuntu-latest
@@ -106,7 +140,8 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(inputs.tag || '', 'v')
+    # Only when a v* tag was pushed (or passed by hand on a manual run).
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag || '', 'v')
     needs: [gui]
     runs-on: ubuntu-latest
     steps:

@@ -16,10 +16,8 @@ remembered between runs. It switches the UI *and* the diagnostic report.
 
 ## Install
 
-Grab the latest assets from [Releases](../../releases). Every push to `main`
-with semantic commits bumps the version (via
-[Pipoca](https://github.com/Kruceo/Pipoca)), builds all platforms and publishes
-a GitHub Release:
+Grab the latest assets from [Releases](../../releases). Releases are cut by hand:
+push a `v*` tag and CI builds every platform and publishes the GitHub Release:
 
 - `nettools-vX.Y.Z-darwin-arm64.zip` — macOS `.app`
 - `nettools-vX.Y.Z-linux-amd64.tar.gz` — Linux app (needs `libwebkit2gtk-4.1`)
@@ -65,24 +63,35 @@ semver version (a plain `dev`) never reports an update.
 
 ## Versioning & releases
 
-Every push to `main` runs the **Version Updater** workflow:
+Releases are **manual**: you pick the version, tag it and push the tag. The tag
+push is what triggers CI.
 
-1. [Pipoca](https://github.com/Kruceo/Pipoca) scans the commit history since
-   the last `v*` tag and computes the next semver from the commit prefixes.
-2. The workflow tags the release, then a reusable build workflow compiles the
-   app on macOS/Linux/Windows runners and publishes everything as a GitHub
-   Release.
+```bash
+git tag -a v1.4.0 -m v1.4.0
+git push origin v1.4.0
+```
 
-Commit prefixes (configured in `pipoca.config.json`):
+The `build` workflow then runs the tests, compiles the app on macOS/Linux/Windows
+runners and publishes the artifacts as a GitHub Release. Pushes to `main` and
+pull requests only run the tests (no build, no release).
+
+The tag is also written back into `version.go` (`version = "v1.4.0"`) and
+committed to `main` as `chore: version v1.4.0`, so a plain `wails build` from
+`main` reports the last released version. The release itself always bakes in the
+pushed tag via `-ldflags`, so a failed write-back never affects the artifacts.
+
+Tags follow [SemVer](https://semver.org/), and the commits leading to a release
+follow [Conventional Commits](https://www.conventionalcommits.org/) so the
+history itself explains the bump:
 
 | Commit prefix | Bump |
 |---|---|
-| `fix:`, `docs:`, `style:`, `refactor:`, `perf:` | patch — `0.0.**x**` |
-| `feat:`/`feature:`, `update:` | minor — `0.**x**.0` |
-| `release:`/`breaking:` | major — `**x**.0.0` |
+| `fix:`, `perf:`, `refactor:`, `docs:`, `style:` | patch — `0.0.**x**` |
+| `feat:` | minor — `0.**x**.0` |
+| `feat!:`, `fix!:` (any `type!:`) or a `BREAKING CHANGE:` footer | major — `**x**.0.0` |
+| `chore:`, `ci:`, `test:`, `build:` | no bump |
 
-Example: `release: first public version` → `v1.0.0`. Pushes without a semantic
-prefix don't bump anything (tests still run).
+Scopes are allowed everywhere (`feat(mtr): ...`).
 
 ## Project layout
 
@@ -98,7 +107,7 @@ internal/mtr/           path trace + output parsers
 internal/i18n/          translations (UI strings shared with the frontend)
 internal/execx/         exec with timeout, streaming and a hidden window on Windows
 frontend/dist/          UI (HTML/CSS/JS, no frontend build step)
-scripts/                packaging and browser UI preview
+scripts/                packaging, version bump and browser UI preview
 ```
 
 `internal/i18n` holds the strings the Go side needs (error messages, save
