@@ -82,6 +82,7 @@ type runToken struct {
 func NewApp() *App { return &App{} }
 
 func (a *App) startup(ctx context.Context) {
+	setDevelopmentDockIcon()
 	a.ctx = ctx
 	a.startUpdateWatch()
 }
