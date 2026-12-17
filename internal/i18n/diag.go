@@ -42,10 +42,14 @@ type Diag struct {
 	TimeMin      string // %.0f
 	TimeAvg      string // %.0f
 	TimeMax      string // %.0f
+	TimeStdDev   string // %.2f
 	PacketLoss   string
 	FullPingOut  string
 	PingEnough   string
 	PingNoOutput string
+
+	// Privileges (builtin ICMP probes).
+	ErrNeedPrivileges string
 
 	// TCP ping on the custom port.
 	TCPRunning      string // %s host, %d port, %d count
@@ -64,6 +68,7 @@ type Diag struct {
 	TrFailed       string // %s tool, %s output
 	TrNoOutput     string // %s tool
 	TrNoneFound    string
+	TrDone         string
 
 	// Default ports.
 	PortTesting   string // %d port, %s proto, %d checks
@@ -111,8 +116,13 @@ func DiagTexts(lang Lang) Diag {
 			TimeMin:     "Tempo mínimo: %.0fms",
 			TimeAvg:     "Tempo médio: %.0fms",
 			TimeMax:     "Tempo máximo: %.0fms",
+			TimeStdDev:  "Desvio padrão: %.2fms",
 			PacketLoss:  "Perda de pacotes: %s",
 			FullPingOut: "Saída completa do ping:",
+
+			ErrNeedPrivileges: "⚠ A sondagem ICMP exige permissão: no Linux execute " +
+				`sysctl -w net.ipv4.ping_group_range="0 2147483647" ` +
+				"ou dê acesso raw ao binário com setcap cap_net_raw=+ep",
 
 			TCPRunning:      "Executando TCP ping em %s:%d (%d tentativas)...",
 			AttemptProgress: "  Tentativa %d/%d: %s",
@@ -129,6 +139,7 @@ func DiagTexts(lang Lang) Diag {
 			TrFailed:       "%s falhou ou não retornou saída.",
 			TrNoOutput:     "Nenhuma saída do %s",
 			TrNoneFound:    "❌ Nenhuma ferramenta de traceroute encontrada (mtr/tracepath/traceroute).",
+			TrDone:         "Traçado concluído.",
 
 			PortTesting:   "Testando porta %d (%s) - %d tentativas:",
 			PortOpen:      "✓ Porta %d (%s): ABERTA",
@@ -172,8 +183,13 @@ func DiagTexts(lang Lang) Diag {
 		TimeMin:     "Minimum time: %.0fms",
 		TimeAvg:     "Average time: %.0fms",
 		TimeMax:     "Maximum time: %.0fms",
+		TimeStdDev:  "Standard deviation: %.2fms",
 		PacketLoss:  "Packet loss: %s",
 		FullPingOut: "Full ping output:",
+
+		ErrNeedPrivileges: "⚠ ICMP probing needs permission: on Linux run " +
+			`sysctl -w net.ipv4.ping_group_range="0 2147483647" ` +
+			"or grant the binary raw access with setcap cap_net_raw=+ep",
 
 		TCPRunning:      "Running TCP ping on %s:%d (%d attempts)...",
 		AttemptProgress: "  Attempt %d/%d: %s",
@@ -190,6 +206,7 @@ func DiagTexts(lang Lang) Diag {
 		TrFailed:       "%s failed or produced no output.",
 		TrNoOutput:     "No output from %s",
 		TrNoneFound:    "❌ No traceroute tool found (mtr/tracepath/traceroute).",
+		TrDone:         "Trace complete.",
 
 		PortTesting:   "Testing port %d (%s) - %d attempts:",
 		PortOpen:      "✓ Port %d (%s): OPEN",

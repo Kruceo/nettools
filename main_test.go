@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"nettools/internal/mtr"
 )
 
 // recorder collects the events a run emits.
@@ -49,9 +51,18 @@ func newTestApp() (*App, *recorder) {
 	return app, rec
 }
 
-// Stop after Start must end the run with "mtr:cancelled"; otherwise the UI sits
-// on "Stopping…" forever.
+// icmpAllowed reports whether this host can open the raw ICMP socket the MTR
+// engine needs; the emit-contract tests only make sense when it can.
+func icmpAllowed() bool {
+	return mtr.EngineAvailable()
+}
+
+// Stop after Start must end the run with "mtr:cancelled"; otherwise the UI
+// sits on "Stopping…" forever.
 func TestMTRStopEmitsCancelled(t *testing.T) {
+	if !icmpAllowed() {
+		t.Skipf("no ICMP privileges on this host: %s", mtr.PrivilegeHint())
+	}
 	app, rec := newTestApp()
 
 	if err := app.StartMTR(MTRRequest{Target: "127.0.0.1", Rounds: 0, MaxHop: 3}); err != nil {
@@ -69,6 +80,9 @@ func TestMTRStopEmitsCancelled(t *testing.T) {
 // Starting a new session must silence the previous one: the old run may not
 // emit a terminal event that would stop the new one's UI.
 func TestMTRRestartSilencesPrevious(t *testing.T) {
+	if !icmpAllowed() {
+		t.Skipf("no ICMP privileges on this host: %s", mtr.PrivilegeHint())
+	}
 	app, rec := newTestApp()
 
 	if err := app.StartMTR(MTRRequest{Target: "127.0.0.1", Rounds: 0, MaxHop: 3}); err != nil {
@@ -92,6 +106,22 @@ func TestMTRRestartSilencesPrevious(t *testing.T) {
 	app.Cancel()
 	if !rec.has("mtr:cancelled", 10*time.Second) {
 		t.Errorf("the current run must still report cancellation, got %v", rec.list())
+	}
+}
+
+// Without ICMP privileges the run must end with mtr:privileges (never a hang
+// or a silent stop), so the UI can show the fix.
+func TestMTRWithoutPrivilegesEmitsHint(t *testing.T) {
+	if icmpAllowed() {
+		t.Skip("host has ICMP privileges; the hint path is not reachable here")
+	}
+	app, rec := newTestApp()
+
+	if err := app.StartMTR(MTRRequest{Target: "127.0.0.1", Rounds: 1, MaxHop: 3}); err != nil {
+		t.Fatalf("StartMTR: %v", err)
+	}
+	if !rec.has("mtr:privileges", 10*time.Second) {
+		t.Fatalf("expected mtr:privileges, got %v", rec.list())
 	}
 }
 

@@ -2,116 +2,58 @@ package mtr
 
 import "testing"
 
-func TestParseMtrReport(t *testing.T) {
-	out := `Start: 2024-01-01T00:00:00+0000
-HOST: host                Loss%   Snt   Last   Avg  Best  Wrst StDev
-  1.|-- 192.168.1.1         0.0%    10    1.2   1.4   1.0   2.1   0.3
-  2.|-- ???               100.0    10    0.0   0.0   0.0   0.0   0.0
-  3.|-- 1.1.1.1             0.0%    10    9.8  10.2   9.1  12.4   0.9
-`
-	hops := parseMtrReport(out)
-	if len(hops) != 3 {
-		t.Fatalf("got %d hops, want 3: %+v", len(hops), hops)
+// matchKey/isKey are the payload scan contract (fallback matching). The key
+// encodes ttl&0xff, the same value the Seq field carries.
+func TestMatchKey(t *testing.T) {
+	for ttl := 1; ttl <= 255; ttl += 37 {
+		key := matchKey(ttl)
+		if len(key) != keyLen || !isKey(key) {
+			t.Fatalf("matchKey(%d) = %q", ttl, key)
+		}
+		if keySeq(key) != ttl&0xff {
+			t.Fatalf("keySeq(%q) = %d, want %d", key, keySeq(key), ttl&0xff)
+		}
 	}
-	if hops[0].Index != 1 || hops[0].Host != "192.168.1.1" || hops[0].Avg != 1.4 || hops[0].Sent != 10 {
-		t.Errorf("hop 1 = %+v", hops[0])
+	if isKey("nx0001") || isKey("nt0x01") || isKey("nt001") {
+		t.Error("malformed keys must be rejected")
 	}
-	if hops[1].Index != 2 || hops[1].Host != "*" {
-		t.Errorf("hop 2 should be a timeout, got %+v", hops[1])
+	hay := []byte("\x45\x00\x00\x28garbage" + matchKey(42) + "\x00\x00")
+	if got := scanKey(hay); got != matchKey(42) {
+		t.Errorf("scanKey = %q, want %q", got, matchKey(42))
 	}
-	if hops[2].Host != "1.1.1.1" || hops[2].Worst != 12.4 {
-		t.Errorf("hop 3 = %+v", hops[2])
-	}
-}
-
-func TestParseTraceroute(t *testing.T) {
-	out := `traceroute to 1.1.1.1 (1.1.1.1), 30 hops max, 60 byte packets
- 1  192.168.1.1  1.234 ms  1.111 ms  1.000 ms
- 2  * * *
- 3  10.0.0.1  8.500 ms  9.100 ms  22.400 ms
- 4  1.1.1.1  10.200 ms  10.500 ms  11.000 ms
-`
-	hops := parseTraceroute(out)
-	if len(hops) != 4 {
-		t.Fatalf("got %d hops, want 4: %+v", len(hops), hops)
-	}
-	if hops[0].Index != 1 || hops[0].Host != "192.168.1.1" {
-		t.Errorf("hop 1 = %+v", hops[0])
-	}
-	if hops[1].Host != "*" {
-		t.Errorf("hop 2 should be '*', got %q", hops[1].Host)
-	}
-	if hops[3].Host != "1.1.1.1" || hops[3].Best != 10.2 || hops[3].Worst != 11.0 {
-		t.Errorf("hop 4 = %+v", hops[3])
+	if scanKey([]byte("nothing here")) != "" {
+		t.Error("scanKey should return empty for payload without keys")
 	}
 }
 
-// A single timeout probe (traceroute -q 1) prints just "N  *", with no trailing
-// columns; those hops must still show up so the live table keeps its rows.
-func TestParseTracerouteSingleTimeout(t *testing.T) {
-	out := `traceroute to 1.1.1.1 (1.1.1.1), 20 hops max, 40 byte packets
- 1  192.168.1.1  2.369 ms
- 2  *
- 3  1.1.1.1  20.229 ms
-`
-	hops := parseTraceroute(out)
-	if len(hops) != 3 {
-		t.Fatalf("got %d hops, want 3: %+v", len(hops), hops)
+// fold orders the per-TTL answers and marks interior silence.
+func TestFold(t *testing.T) {
+	hops := map[int]*hopStat{
+		1: {host: "192.168.1.1", rtt: 1.5},
+		2: {host: "*", rtt: 0},
+		4: {host: "1.1.1.1", rtt: 12},
 	}
-	if hops[1].Index != 2 || hops[1].Host != "*" {
-		t.Errorf("hop 2 = %+v, want a timeout", hops[1])
+	got := fold(hops, 30)
+	if len(got) != 3 {
+		t.Fatalf("fold returned %d hops (%+v), want 3", len(got), got)
 	}
-	if hops[2].Host != "1.1.1.1" || hops[2].Last != 20.229 {
-		t.Errorf("hop 3 = %+v", hops[2])
+	if got[0].Index != 1 || got[0].Host != "192.168.1.1" || got[0].Recv != 1 {
+		t.Errorf("hop 1 = %+v", got[0])
 	}
-}
-
-func TestParseTracepath(t *testing.T) {
-	out := ` 1?: [LOCALHOST]                      pmtu 1500
- 1:  192.168.1.1                                           1.234ms
- 2:  10.0.0.1                                              8.500ms
- 3:  1.1.1.1                                              10.200ms reached
-`
-	hops := parseTracepath(out)
-	if len(hops) != 3 {
-		t.Fatalf("got %d hops, want 3: %+v", len(hops), hops)
+	if got[1].Host != "*" || got[1].Loss != 100 {
+		t.Errorf("hop 2 should be a silent interior hop: %+v", got[1])
 	}
-	if hops[2].Host != "1.1.1.1" {
-		t.Errorf("last hop = %+v", hops[2])
+	if got[2].Index != 4 {
+		t.Errorf("hop 4 = %+v", got[2])
+	}
+	if got := fold(map[int]*hopStat{9: {host: "x", rtt: 1}}, 5); len(got) != 0 {
+		t.Errorf("fold beyond maxHop should clip, got %+v", got)
 	}
 }
 
-func TestParsePathping(t *testing.T) {
-	out := `Tracing route to 1.1.1.1 over a maximum of 30 hops
-  0  host.lan [192.168.1.10]
-  1  192.168.1.1
-  2      *        *        *
-  3  1.1.1.1
-
-Computing statistics for 75 seconds...
-            Source to Here   This Node/Link
-Hop  RTT    Lost/Sent = Pct  Lost/Sent = Pct  Address
-  0                                           host.lan [192.168.1.10]
-                                0/ 100 =  0%   |
-  1    1ms     0/ 100 =  0%     0/ 100 =  0%  192.168.1.1
-`
-	hops := parsePathping(out)
-	if len(hops) != 4 {
-		t.Fatalf("got %d hops, want 4: %+v", len(hops), hops)
-	}
-	if hops[0].Host != "192.168.1.10" {
-		t.Errorf("hop 0 host = %q, want the bracketed IP", hops[0].Host)
-	}
-	if hops[2].Host != "*" {
-		t.Errorf("hop 2 should be '*', got %q", hops[2].Host)
-	}
-	if hops[3].Host != "1.1.1.1" {
-		t.Errorf("hop 3 = %+v", hops[3])
-	}
-}
-
-func TestTraceRejectsEmptyTarget(t *testing.T) {
-	if _, _, err := Trace(t.Context(), Options{Target: "  "}, nil); err == nil {
-		t.Fatal("expected an error for an empty target")
+// Trace validates its input before touching the network.
+func TestTraceValidatesTarget(t *testing.T) {
+	if _, _, err := Trace(nil, Options{Target: "   "}, nil); err != errNoTarget {
+		t.Errorf("blank target: err = %v, want errNoTarget", err)
 	}
 }

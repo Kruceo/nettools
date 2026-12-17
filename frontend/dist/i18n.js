@@ -65,6 +65,7 @@ const I18N = {
       "mtr.running": "Tracing… round %s",
       "mtr.stopped": "Trace stopped.",
       "mtr.rounds": "%s rounds · %s hops",
+      "mtr.needsPrivileges": "ICMP blocked: tracing needs permission (see log for the fix on your OS)",
 
       "icmp.network": "Network (CIDR) <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"IPv4 network in CIDR form, e.g. 10.0.0.0/22 — it is split into /24 subnets\">i</span>",
       "icmp.workers": "Concurrency",
@@ -79,6 +80,7 @@ const I18N = {
       "icmp.colLoss": "Loss",
       "icmp.finished": "Scan finished.",
       "icmp.scanning": "Scanning %s /24 subnet(s) from %s",
+      "icmp.needsPrivileges": "ICMP blocked: the scan needs permission (see log for the fix on your OS)",
 
       "diag.target": "Target <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Domain, IP or host:port, e.g. example.com:443\">i</span>",
       "diag.ping": "ICMP packets",
@@ -159,6 +161,7 @@ const I18N = {
       "mtr.running": "Traçando… rodada %s",
       "mtr.stopped": "Traçado interrompido.",
       "mtr.rounds": "%s rodadas · %s hops",
+      "mtr.needsPrivileges": "ICMP bloqueado: o traçado precisa de permissão (veja o log com o comando no seu sistema)",
 
       "icmp.network": "Rede (CIDR) <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Rede IPv4 em CIDR, ex.: 10.0.0.0/22 — dividida em sub-redes /24\">i</span>",
       "icmp.workers": "Concorrência",
@@ -173,6 +176,7 @@ const I18N = {
       "icmp.colLoss": "Perda",
       "icmp.finished": "Varredura concluída.",
       "icmp.scanning": "Varrendo %s sub-rede(s) /24 a partir de %s",
+      "icmp.needsPrivileges": "ICMP bloqueado: a varredura precisa de permissão (veja o log com o comando no seu sistema)",
 
       "diag.target": "Alvo <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Domínio, IP ou host:porta, ex.: exemplo.com:443\">i</span>",
       "diag.ping": "Pacotes ICMP",

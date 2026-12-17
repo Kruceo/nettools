@@ -62,44 +62,26 @@ func TestHosts4(t *testing.T) {
 
 func TestParsePacketLoss(t *testing.T) {
 	tests := []struct {
-		name, in, want string
+		name       string
+		sent, recv int
+		want       string
 	}{
-		{
-			"linux",
-			"5 packets transmitted, 5 received, 0% packet loss, time 4001ms",
-			"0% packet loss",
-		},
-		{
-			"linux partial",
-			"5 packets transmitted, 4 received, 25% packet loss",
-			"25% packet loss",
-		},
-		{"windows", "Packets: Sent = 5, Received = 5, Lost = 0 (0% loss),", "Packets: Sent = 5, Received = 5, Lost = 0 (0% loss),"},
-		{"windows pt", "Pacotes: Enviados = 5, Perdidos = 1 (25% perdidos),", "Pacotes: Enviados = 5, Perdidos = 1 (25% perdidos),"},
-		{"macos", "5 packets transmitted, 5 packets received, 0.0% packet loss", "0.0% packet loss"},
-		{"nothing", "foo bar", ""},
+		{"all received", 5, 5, "0.0% packet loss"},
+		{"partial", 4, 3, "25.0% packet loss"},
+		{"none", 5, 0, "100.0% packet loss"},
+		{"nothing sent", 0, 0, ""},
 	}
 	for _, tt := range tests {
-		if got := parsePacketLoss(tt.in); got != tt.want {
+		if got := parsePacketLoss(tt.sent, tt.recv); got != tt.want {
 			t.Errorf("%s: parsePacketLoss() = %q, quer %q", tt.name, got, tt.want)
 		}
 	}
 }
 
 func TestParsePingStats(t *testing.T) {
-	mn, avg, mx, ok := ParsePingStats("rtt min/avg/max/mdev = 1.234/2.345/3.456/0.500 ms")
+	mn, avg, mx, ok := ParsePingStats("min/avg/max/stddev = 1.234/2.345/3.456/0.500 ms")
 	if !ok || mn != 1.234 || avg != 2.345 || mx != 3.456 {
 		t.Errorf("unix stats = %v %v %v %v", mn, avg, mx, ok)
-	}
-
-	mn, avg, mx, ok = ParsePingStats("    Minimum = 10ms, Maximum = 20ms, Average = 15ms")
-	if !ok || mn != 10 || avg != 15 || mx != 20 {
-		t.Errorf("windows stats = %v %v %v %v", mn, avg, mx, ok)
-	}
-
-	mn, avg, mx, ok = ParsePingStats("    Mínimo = 10ms, Máximo = 20ms, Média = 15ms")
-	if !ok || mn != 10 || avg != 15 || mx != 20 {
-		t.Errorf("windows pt stats = %v %v %v %v", mn, avg, mx, ok)
 	}
 
 	if _, _, _, ok := ParsePingStats("sem estatísticas"); ok {
