@@ -4,11 +4,69 @@ package mtr
 
 import (
 	"context"
+	"encoding/binary"
 	"net"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+)
+
+// Windows round: IcmpSendEcho2/Icmp6SendEcho2 send one echo per TTL with the
+// reply carrying the responder's address and RTT — the same API tracert uses,
+// no administrator required, TTL per probe.
+//
+// Signatures (iphlpapi, both cdecl/stdcall via LazyProc):
+//
+//	DWORD IcmpSendEcho2(HANDLE, HANDLE Event, PIO_APC_ROUTINE, PVOID ApcCtx,
+//	    IPAddr DestinationAddress /* value! */, LPVOID RequestData, WORD RequestSize,
+//	    PIP_OPTION_INFORMATION RequestOptions,
+//	    LPVOID ReplyBuffer, DWORD ReplySize, DWORD Timeout);              // 10 args
+//	DWORD Icmp6SendEcho2(HANDLE, HANDLE Event, PIO_APC_ROUTINE, PVOID ApcCtx,
+//	    SOCKADDR_IN6 *Source, SOCKADDR_IN6 *Dest,
+//	    LPVOID RequestData, WORD RequestSize, PIP_OPTION_INFORMATION RequestOptions,
+//	    LPVOID ReplyBuffer, DWORD ReplySize, DWORD Timeout);              // 12 args
+
+var (
+	modiphlpapi         = windows.NewLazySystemDLL("iphlpapi.dll")
+	procIcmpCreateFile  = modiphlpapi.NewProc("IcmpCreateFile")
+	procIcmpCloseHandle = modiphlpapi.NewProc("IcmpCloseHandle")
+	procIcmpSendEcho2   = modiphlpapi.NewProc("IcmpSendEcho2")
+	procIcmp6SendEcho2  = modiphlpapi.NewProc("Icmp6SendEcho2")
+)
+
+// ipOptionInformation mirrors IP_OPTION_INFORMATION (x64: 4 control bytes,
+// 4 padding, 8-byte OptionsData pointer = 16; x86: 8).
+type ipOptionInformation struct {
+	TTL         uint8
+	Tos         uint8
+	Flags       uint8
+	OptionsSize uint8
+	_           [4]byte // pointer alignment
+	OptionsData *byte
+}
+
+// icmpEchoReply mirrors ICMP_ECHO_REPLY.
+type icmpEchoReply struct {
+	Address  uint32
+	Status   uint32
+	RTT      uint32
+	DataSize uint16
+	Reserved uint16
+	Data     *byte
+	Options  ipOptionInformation
+}
+
+// icmpv6EchoReply mirrors ICMPV6_ECHO_REPLY: a full SOCKADDR_IN6 (28 bytes),
+// then Status and RTT.
+type icmpv6EchoReply struct {
+	Address [28]byte // sockaddr_in6
+	Status  uint32
+	RTT     uint32
+}
+
+const (
+	ipSuccess = 0
 )
 
 // maxHopOf reads the already-normalized hop limit.
@@ -19,58 +77,9 @@ func maxHopOf(opt Options) int {
 	return opt.MaxHop
 }
 
-// Windows round: IcmpSendEcho2/Icmp6SendEcho2 send one echo per TTL with the
-// reply carrying the responder's address and RTT — the same API tracert uses,
-// no administrator required, TTL per probe.
-
-var (
-	modiphlpapi         = windows.NewLazySystemDLL("iphlpapi.dll")
-	procIcmpCreateFile  = modiphlpapi.NewProc("IcmpCreateFile")
-	procIcmpCloseHandle = modiphlpapi.NewProc("IcmpCloseHandle")
-	procIcmpSendEcho2   = modiphlpapi.NewProc("IcmpSendEcho2")
-	procIcmp6SendEcho2  = modiphlpapi.NewProc("Icmp6SendEcho2")
-)
-
-// ipOptionInformation mirrors IP_OPTION_INFORMATION (32-bit fields).
-type ipOptionInformation struct {
-	TTL         uint8
-	Tos         uint8
-	Flags       uint8
-	OptionsSize uint8
-	OptionsData *byte
-}
-
-// icmpEchoReply mirrors ICMP_ECHO_REPLY; Data/Options are pointers, so the
-// struct follows the platform pointer size.
-type icmpEchoReply struct {
-	Address   uint32
-	Status    uint32
-	RTT       uint32
-	DataSize  uint16
-	Reserved  uint16
-	Data      *byte
-	Options   ipOptionInformation
-	Error     uint32
-}
-
-// icmpv6EchoReply mirrors ICMPV6_ECHO_REPLY.
-type icmpv6EchoReply struct {
-	Address   [16]byte
-	Status    uint32
-	RTT       uint32
-	Reserved  [8]byte
-	Data      *byte
-	DataSize  uint32
-	Reserved2 [4]byte
-}
-
-const (
-	ipSuccess     = 0
-	ipReqTimedOut = 11010
-)
-
-// traceRound probes one round on Windows: one blocking IcmpSendEcho2 call per
-// TTL. The responder of a Time Exceeded comes back as the reply's source.
+// traceRound probes one round on Windows: one echo per TTL, sequential, each
+// bounded by the probe timeout. Cancellation interrupts the wait between
+// probes; the blocking syscall itself is bounded by timeoutMs.
 func traceRound(ctx context.Context, opt Options) ([]Hop, error) {
 	ip, err := resolveTarget(ctx, opt.Target, opt.IPv6)
 	if err != nil {
@@ -96,22 +105,26 @@ func traceRound(ctx context.Context, opt Options) ([]Hop, error) {
 	hops := make(map[int]*hopStat, opt.MaxHop)
 	payload := []byte("nettools-probe-0000000000")
 	last := 0
+	reached := false
 
-	for ttl := 1; ttl <= maxHopOf(opt); ttl++ {
+	for ttl := 1; ttl <= maxHopOf(opt) && !reached; ttl++ {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		rtt, addr, answered := icmpSend(handle, ip, v6, uint8(ttl), payload, timeoutMs)
+		rtt, addr, answered := probeAsync(ctx, handle, ip, v6, uint8(ttl), payload, timeoutMs)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if answered {
 			hops[ttl] = &hopStat{host: addr, rtt: rtt}
 			last = ttl
-		} else if ttl <= last+0 {
-			// Cannot happen: last only grows after an answer.
+			reached = sameHost(addr, ip) // target reached: stop here
 		}
-		if sameHost(addr, ip) {
-			break // target reached; nothing past it matters
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(probeDelay):
 		}
-		time.Sleep(probeDelay)
 	}
 
 	// Silent interior hops (between answers) become "*"; trailing silence
@@ -122,6 +135,27 @@ func traceRound(ctx context.Context, opt Options) ([]Hop, error) {
 		}
 	}
 	return fold(hops, maxHopOf(opt)), nil
+}
+
+// probeAsync runs the blocking echo call on its own goroutine so a context
+// cancellation does not wait for the full timeout.
+func probeAsync(ctx context.Context, handle uintptr, ip net.IP, v6 bool, ttl uint8, payload []byte, timeoutMs uint32) (float64, string, bool) {
+	type outcome struct {
+		rtt      float64
+		addr     string
+		answered bool
+	}
+	ch := make(chan outcome, 1)
+	go func() {
+		rtt, addr, ok := icmpSend(handle, ip, v6, ttl, payload, timeoutMs)
+		ch <- outcome{rtt, addr, ok}
+	}()
+	select {
+	case o := <-ch:
+		return o.rtt, o.addr, o.answered
+	case <-ctx.Done():
+		return 0, "", false
+	}
 }
 
 func sameHost(host string, ip net.IP) bool {
@@ -140,12 +174,11 @@ func engineAvailable() bool {
 	return true
 }
 
-// icmpOpen creates the ICMP handle (one family-agnostic handle per process is
-// the documented usage; v4 and v6 probes share it).
+// icmpOpen creates the ICMP handle.
 func icmpOpen() (uintptr, error) {
 	h, _, callErr := procIcmpCreateFile.Call()
 	if h == 0 || h == ^uintptr(0) {
-		return 0, classifyPrivilege(wrapSyscall("IcmpCreateFile", callErr))
+		return 0, classifyPrivilege(callErr)
 	}
 	return h, nil
 }
@@ -165,30 +198,29 @@ func icmpSend(handle uintptr, ip net.IP, v6 bool, ttl uint8, payload []byte, tim
 
 func icmp4Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs uint32) (float64, string, bool) {
 	opts := ipOptionInformation{TTL: ttl}
-	var reply [2048]byte // larger than sizeof(ICMP_ECHO_REPLY) + payload
+	var reply [2048]byte // sizeof(ICMP_ECHO_REPLY) + payload, with room to spare
 
+	// DestinationAddress is a plain IPAddr value (network byte order).
 	var dst [4]byte
 	copy(dst[:], ip.To4())
 
-	n, _, callErr := procIcmpSendEcho2.Call(
+	n, _, _ := procIcmpSendEcho2.Call(
 		handle,
-		0, // event: 0 = blocking mode
-		0, // APC routine
-		uintptr(unsafe.Pointer(&dst[0])),
+		0, 0, // event and APC: 0 = blocking mode
+		uintptr(binary.LittleEndian.Uint32(dst[:])),
 		uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)),
-		uintptr(unsafe.Pointer(&opts)), unsafe.Sizeof(opts),
+		uintptr(unsafe.Pointer(&opts)),
 		uintptr(unsafe.Pointer(&reply[0])), unsafe.Sizeof(reply),
 		uintptr(timeoutMs),
 	)
 	if n == 0 {
-		_ = callErr // timeout and unreachable both mean "no answer" here
-		return 0, "", false
+		return 0, "", false // timeout or unreachable
 	}
-	// The reply buffer starts with an IP_ECHO_REPLY header; read it in place.
 	r := (*icmpEchoReply)(unsafe.Pointer(&reply[0]))
 	if r.Status != ipSuccess {
 		return 0, "", false
 	}
+	// IPAddr is in network order: a little-endian load yields the octets in order.
 	addr := net.IPv4(byte(r.Address), byte(r.Address>>8), byte(r.Address>>16), byte(r.Address>>24)).String()
 	return float64(r.RTT), addr, true
 }
@@ -201,11 +233,11 @@ func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 
 	n, _, _ := procIcmp6SendEcho2.Call(
 		handle,
-		0, 0, // event, APC
+		0, 0, // event and APC: 0 = blocking mode
 		uintptr(unsafe.Pointer(&src[0])),
 		uintptr(unsafe.Pointer(&dst[0])),
 		uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)),
-		uintptr(unsafe.Pointer(&opts)), unsafe.Sizeof(opts),
+		uintptr(unsafe.Pointer(&opts)),
 		uintptr(unsafe.Pointer(&reply[0])), unsafe.Sizeof(reply),
 		uintptr(timeoutMs),
 	)
@@ -216,27 +248,12 @@ func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 	if r.Status != ipSuccess {
 		return 0, "", false
 	}
-	addr := net.IP(r.Address[:]).String()
+	addr := net.IP(r.Address[8:24]).String()
 	return float64(r.RTT), addr, true
 }
 
 func putIPv6Sockaddr(sa *[28]byte, ip net.IP) {
 	// sockaddr_in6: family (2), port (2), flowinfo (4), addr (16), scope (4).
-	sa[0] = 0x17 // AF_INET6 (23) little-endian low byte
-	sa[1] = 0
+	sa[0] = 23 // AF_INET6 (Winsock), little-endian low byte
 	copy(sa[8:24], ip.To16())
 }
-
-// wrapSyscall turns a LazyProc error into a plain error.
-func wrapSyscall(name string, err error) error {
-	if err == nil {
-		return &net.OpError{Op: name, Err: errUnknown}
-	}
-	return &net.OpError{Op: name, Err: err}
-}
-
-var errUnknown = errorString("unknown error")
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
