@@ -67,6 +67,19 @@ type icmpv6EchoReply struct {
 
 const (
 	ipSuccess = 0
+	// IP status codes from ipexport.h that mean "a router answered": TTL
+	// expired in transit/at reassembly is the Time Exceeded every interior
+	// hop sends; the destination-unreachable family and packet-too-big come
+	// from the last router on the path (or the target's firewall). Anything
+	// else (IP_REQ_TIMED_OUT 11010 and friends) is a no-answer.
+	ipDestNetUnreachable   = 11002
+	ipDestHostUnreachable  = 11003
+	ipDestProtoUnreachable = 11004
+	ipDestPortUnreachable  = 11005
+	ipPacketTooBig         = 11009
+	ipTtlExpiredTransit    = 11013
+	ipTtlExpiredReassem    = 11014
+	ipSourceQuench         = 11016
 )
 
 // maxHopOf reads the already-normalized hop limit.
@@ -214,15 +227,29 @@ func icmp4Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 		uintptr(timeoutMs),
 	)
 	if n == 0 {
-		return 0, "", false // timeout or unreachable
+		return 0, "", false // timeout or send failure
 	}
 	r := (*icmpEchoReply)(unsafe.Pointer(&reply[0]))
-	if r.Status != ipSuccess {
+	if !answeredStatus(r.Status) {
 		return 0, "", false
 	}
 	// IPAddr is in network order: a little-endian load yields the octets in order.
 	addr := net.IPv4(byte(r.Address), byte(r.Address>>8), byte(r.Address>>16), byte(r.Address>>24)).String()
 	return float64(r.RTT), addr, true
+}
+
+// answeredStatus reports whether a reply status means "someone on the path
+// answered" — TTL expiry from an interior hop, unreachables from a router or
+// the target's firewall, and the target's own echo reply.
+func answeredStatus(status uint32) bool {
+	switch status {
+	case ipSuccess,
+		ipDestNetUnreachable, ipDestHostUnreachable, ipDestProtoUnreachable,
+		ipDestPortUnreachable, ipPacketTooBig,
+		ipTtlExpiredTransit, ipTtlExpiredReassem, ipSourceQuench:
+		return true
+	}
+	return false
 }
 
 func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs uint32) (float64, string, bool) {
@@ -245,7 +272,7 @@ func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 		return 0, "", false
 	}
 	r := (*icmpv6EchoReply)(unsafe.Pointer(&reply[0]))
-	if r.Status != ipSuccess {
+	if !answeredStatus(r.Status) {
 		return 0, "", false
 	}
 	addr := net.IP(r.Address[8:24]).String()
