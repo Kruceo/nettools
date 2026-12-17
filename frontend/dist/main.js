@@ -317,6 +317,13 @@ mtrUI.cancel.addEventListener("click", async () => {
 
 events()("mtr:line", (line) => mtrAppend(line));
 
+// The builtin engine needs ICMP permission; show the per-OS hint inline.
+events()("mtr:privileges", (msg) => {
+  mtrAppend(`${t("msg.errorPrefix")}: ${msg}`);
+  mtrStop(t("mtr.needsPrivileges"));
+  toast(t("mtr.needsPrivileges"), true);
+});
+
 events()("mtr:stats", (hops, rounds) => {
   mtrState.rounds = rounds;
   renderHops(hops || []);
@@ -445,6 +452,13 @@ events()("discovery:result", (r, done, total) => {
 events()("discovery:error", (msg) => {
   icmpAppend(`${t("msg.errorPrefix")}: ${msg}`);
   toast(msg, true);
+});
+
+events()("discovery:privileges", (msg) => {
+  icmpAppend(`${t("msg.errorPrefix")}: ${msg}`);
+  setBusy(icmpUI, false);
+  icmpUI.status.textContent = t("icmp.needsPrivileges");
+  toast(t("icmp.needsPrivileges"), true);
 });
 
 events()("discovery:done", () => {

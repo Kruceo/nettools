@@ -2,14 +2,10 @@ package mtr
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"sync"
 	"time"
-
-	"nettools/internal/execx"
 )
 
 // Defaults for a live session.
@@ -23,10 +19,10 @@ const (
 // does: each round contributes one probe per hop to its sent/received counters.
 type Session struct {
 	mu    sync.Mutex
-	stats map[int]*hopStat
+	stats map[int]*hopStat2
 }
 
-type hopStat struct {
+type hopStat2 struct {
 	host    string
 	sent    int
 	recv    int
@@ -39,7 +35,7 @@ type hopStat struct {
 
 // NewSession returns an empty session.
 func NewSession() *Session {
-	return &Session{stats: map[int]*hopStat{}}
+	return &Session{stats: map[int]*hopStat2{}}
 }
 
 // Observe folds one round of parsed hops into the session.
@@ -50,7 +46,7 @@ func (s *Session) Observe(round []Hop) {
 	for _, h := range round {
 		st, ok := s.stats[h.Index]
 		if !ok {
-			st = &hopStat{host: h.Host, best: math.MaxFloat64}
+			st = &hopStat2{host: h.Host, best: math.MaxFloat64}
 			s.stats[h.Index] = st
 		}
 		// Keep the last address actually seen; "*" never overwrites a name.
@@ -129,9 +125,10 @@ type LiveStats struct {
 	Tool   string
 }
 
-// TraceLive traces the path repeatedly, folding each round into a Session and
-// reporting the accumulated statistics, so the UI can behave like WinMTR.
-// opt.Cycles is the number of rounds (0 keeps going until ctx is cancelled).
+// TraceLive traces the path repeatedly with the builtin engine, folding each
+// round into a Session and reporting the accumulated statistics, so the UI can
+// behave like WinMTR. opt.Cycles is the number of rounds (0 keeps going until
+// ctx is cancelled).
 func TraceLive(ctx context.Context, opt Options, onStats func(LiveStats), onLine func(string)) error {
 	if err := opt.normalize(); err != nil {
 		return err
@@ -141,47 +138,28 @@ func TraceLive(ctx context.Context, opt Options, onStats func(LiveStats), onLine
 		interval = DefaultInterval
 	}
 
-	// Fall through the tool list: mtr may be installed yet unusable (it needs
-	// raw-socket privileges), in which case it yields no hops at all.
-	tools := availableTools()
-	if len(tools) == 0 {
-		return errNoTool
-	}
-
 	session := NewSession()
 	rounds := 0
-	idx := 0
-	var lastErr error
 	for opt.Cycles == 0 || rounds < opt.Cycles {
 		if ctx.Err() != nil {
 			return nil
 		}
-		tool := tools[idx]
 		roundStart := time.Now()
-		hops, err := traceRound(ctx, opt, tool, onLine)
-		if ctx.Err() != nil {
-			return nil
-		}
-		if err != nil || len(hops) == 0 {
-			if err != nil {
-				lastErr = err
-			} else {
-				lastErr = fmt.Errorf("%s produced no hops", tool.name)
+		hops, err := traceRound(ctx, opt)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
 			}
 			if onLine != nil {
-				onLine(fmt.Sprintf("%s: %v", tool.name, lastErr))
+				onLine(err.Error())
 			}
-			if idx+1 < len(tools) {
-				idx++
-				continue // try the next tool without burning a round
-			}
-			return lastErr
+			return err
 		}
 
 		rounds++
 		session.Observe(hops)
 		if onStats != nil {
-			onStats(LiveStats{Hops: session.Snapshot(), Rounds: rounds, Tool: tool.name})
+			onStats(LiveStats{Hops: session.Snapshot(), Rounds: rounds, Tool: "builtin"})
 		}
 
 		// Wait only for the remainder of the interval: the round itself already
@@ -195,58 +173,6 @@ func TraceLive(ctx context.Context, opt Options, onStats func(LiveStats), onLine
 			return nil
 		case <-time.After(wait):
 		}
-	}
-	return nil
-}
-
-// availableTools lists the trace tools present on this machine, in order.
-func availableTools() []toolDef {
-	var out []toolDef
-	for _, t := range allTools() {
-		if execx.Available(t.name) {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-// traceRound runs one trace, asking for a single probe per hop so a round is
-// quick enough to repeat every second. Tools that cannot be tuned that way
-// still work; their extra probes are folded in one at a time.
-func traceRound(ctx context.Context, opt Options, tool toolDef, onLine func(string)) ([]Hop, error) {
-	res := execx.Stream(ctx, 0, onLine, tool.name, tool.roundArgs(opt)...)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if res.Err != nil {
-		return nil, res.Err
-	}
-	return tool.parse(res.Output()), nil
-}
-
-// roundArgs is the per-round variant of a tool's arguments.
-func (t toolDef) roundArgs(o Options) []string {
-	switch t.name {
-	case "traceroute":
-		return traceRoundArgs(o)
-	case "tracert":
-		return tracertRoundArgs(o)
-	}
-	return t.args(o)
-}
-
-func (o *Options) normalize() error {
-	if strings.TrimSpace(o.Target) == "" {
-		return errNoTarget
-	}
-	if o.MaxHop < 1 {
-		o.MaxHop = DefaultMaxHop
-	}
-	if o.Cycles < 0 {
-		o.Cycles = 0
-	}
-	if o.Timeout <= 0 {
-		o.Timeout = DefaultTimeout
 	}
 	return nil
 }

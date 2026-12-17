@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -41,10 +42,6 @@ func (a *App) StartDiscovery(req DiscoveryRequest) error {
 	ctx, release := a.setRun(&a.discovery)
 
 	go func() {
-		defer func() {
-			release()
-			a.emit("discovery:done")
-		}()
 		done := 0
 		total := len(subnets)
 		err := netx.Discover(ctx, netx.DiscoveryConfig{
@@ -56,9 +53,37 @@ func (a *App) StartDiscovery(req DiscoveryRequest) error {
 			done++
 			a.emit("discovery:result", r, done, total)
 		})
-		if err != nil && ctx.Err() == nil {
-			a.emit("discovery:error", err.Error())
+		// Outcome before release(): release() cancels the context and would
+		// turn a natural end into a fake cancellation.
+		outcome := "done"
+		switch {
+		case err != nil && errors.Is(err, netx.ErrNeedPrivileges):
+			outcome = "privileges"
+		case ctx.Err() != nil:
+			outcome = "cancelled"
+		case err != nil:
+			outcome = "error"
 		}
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+
+		defer func() {
+			if !release() {
+				return
+			}
+			switch outcome {
+			case "privileges":
+				a.emit("discovery:privileges", msg)
+			case "cancelled":
+				a.emit("discovery:cancelled")
+			case "error":
+				a.emit("discovery:error", msg)
+			default:
+				a.emit("discovery:done")
+			}
+		}()
 	}()
 	return nil
 }

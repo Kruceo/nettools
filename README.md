@@ -7,8 +7,8 @@ window, system webview, no browser). Go rewrite of the original
 | Tool | What it does |
 |---|---|
 | **TCP Ping** | TCP connect to N hosts × M ports (both accept comma-separated lists), K attempts each, with interval, timeout and concurrency. Live attempt streaming, min/avg/max/loss summary, CSV export. |
-| **MTR** | WinMTR-style live path trace: rounds repeat every second and fold into accumulated per-hop statistics (loss, sent/recv, best/avg/worst, stdev, last). Uses `mtr` when usable, falling back to `traceroute` and `tracepath` (on Windows: `mtr`, then `pathping`). |
-| **ICMP Discovery** | Splits a CIDR into /24 subnets and finds the first IP answering ping on each one, with progress, cancellation and CSV export. || **Diagnostics** | Full report for a target: local interfaces, DNS servers, resolution + reverse DNS, 20-packet ping, TCP probe on a given port, traceroute and port 80/443 tests. Saves to `.txt`. |
+| **MTR** | WinMTR-style live path trace: rounds repeat every second and fold into accumulated per-hop statistics (loss, sent/recv, best/avg/worst, stdev, last). Fully builtin ICMP engine — no external tools. |
+| **ICMP Discovery** | Splits a CIDR into /24 subnets and finds the first IP answering ICMP ping on each one, with progress, cancellation and CSV export. || **Diagnostics** | Full report for a target: local interfaces, DNS servers, resolution + reverse DNS, 20-packet ping, TCP probe on a given port, traceroute and port 80/443 tests. Saves to `.txt`. |
 
 The interface ships in **English (US)** and **Brazilian Portuguese**. The
 language picker sits in the title bar, defaults to the system language and is
@@ -16,7 +16,9 @@ remembered between runs. It switches the UI *and* the diagnostic report.
 
 ## Install
 
-Grab the latest assets from [Releases](../../releases). Releases are cut by hand:
+Grab the latest assets from [Releases](../../releases). No external network
+tools are required — ICMP probing is built in (see Notes for the per-OS
+permission details). Releases are cut by hand:
 push a `v*` tag and CI builds every platform and publishes the GitHub Release:
 
 - `nettools-vX.Y.Z-darwin-arm64.zip` — macOS `.app`
@@ -101,9 +103,9 @@ platform.go             OS name for the header
 discovery_bind.go       ICMP discovery + TCP ping binds
 diag_bind.go            diagnostics bind
 mtr_bind.go             MTR bind
-internal/netx/          ICMP (via system ping), TCP ping, CIDR split
+internal/netx/          ICMP ping (pro-bing), TCP ping, CIDR split
 internal/diag/          cross-OS diagnostics report
-internal/mtr/           path trace + output parsers
+internal/mtr/           builtin path-trace engine + WinMTR-style session
 internal/i18n/          translations (UI strings shared with the frontend)
 internal/execx/         exec with timeout, streaming and a hidden window on Windows
 frontend/dist/          UI (HTML/CSS/JS, no frontend build step)
@@ -126,12 +128,21 @@ diagnostics results.
 
 ## Notes
 
-- Ping uses the system `ping` utility, with per-OS flags: `-W` is
-  milliseconds on macOS and seconds on Linux; `-w` caps the total time.
-- MTR needs a privileged helper for its own probing. Without `mtr` installed
-  (or without its permissions) the app transparently uses `traceroute` /
-  `tracepath` / `pathping`, one round at a time.
+- ICMP (ping, discovery, MTR, diagnostics traceroute) is built in, with no
+  fallback to system tools, so behavior is identical on macOS, Linux and
+  Windows. The engines: `pro-bing` for echo ping/discovery, a raw ICMP socket
+  engine for path trace on macOS/Linux, and `IcmpSendEcho2` (iphlpapi, no
+  administrator required) on Windows.
+- ICMP privileges by OS: macOS and Windows work out of the box for a normal
+  user; Linux needs a raw socket for the path trace — either
+  `sudo setcap cap_net_raw=+ep <binary>` or run it once with sudo. Without
+  permission the panel shows a hint instead of failing silently (and the
+  installer planned for a future release will grant the capability
+  automatically).
 - Input labels carry a small `i` icon; hover or focus it for the hint (comma
   separated lists, CIDR form, accepted targets).
-- On Windows, helper processes run with `HideWindow` so no console flashes.
-- ICMP Discovery is IPv4 only; Diagnostics accepts IPv6 (including `[::1]:443`).
+- Environment probes in Diagnostics (interfaces, DNS, OS version) still use
+  the OS commands (`ipconfig`, `scutil`, `ipconfig`/`/etc/resolv.conf`) — they
+  are always present, so there is nothing to install.
+- ICMP Discovery is IPv4 only; MTR and Diagnostics accept IPv6 (including
+  `[::1]:443`).
