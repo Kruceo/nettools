@@ -27,7 +27,7 @@
           // Record the call where tests and a curious developer can see it.
           document.body.dataset.openedUrl = u;
         },
-        Subnets: async () => 4,
+        DiscoveryHostCount: async () => 4,
         StartDiagnostic: async () => {
           (async () => {
             emit("diag:section", "RELATÓRIO DE DIAGNÓSTICO DE REDE");

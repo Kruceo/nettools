@@ -18,14 +18,9 @@ type DiscoveryRequest struct {
 	Lang      string `json:"lang"`
 }
 
-// Subnets reports how many /24 networks the given CIDR expands to, so the UI
-// can show progress before starting.
-func (a *App) Subnets(cidr string) (int, error) {
-	subnets, err := netx.Split24(cidr)
-	if err != nil {
-		return 0, err
-	}
-	return len(subnets), nil
+// DiscoveryHostCount returns the total number of addresses to probe.
+func (a *App) DiscoveryHostCount(cidr string) (uint64, error) {
+	return netx.DiscoveryHostCount(cidr)
 }
 
 // StartDiscovery launches the ICMP scan. Results stream on "discovery:result",
@@ -35,15 +30,14 @@ func (a *App) StartDiscovery(req DiscoveryRequest) error {
 	if strings.TrimSpace(req.Network) == "" {
 		return fmt.Errorf("%s", ui.ErrNoNetwork)
 	}
-	subnets, err := netx.Split24(req.Network)
+	total, err := a.DiscoveryHostCount(req.Network)
 	if err != nil {
 		return err
 	}
 	ctx, release := a.setRun(&a.discovery)
 
 	go func() {
-		done := 0
-		total := len(subnets)
+		var done uint64
 		err := netx.Discover(ctx, netx.DiscoveryConfig{
 			Network:   req.Network,
 			Workers:   req.Workers,

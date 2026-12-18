@@ -3,12 +3,12 @@ package netx
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -104,7 +104,7 @@ type DiscoveryConfig struct {
 	TimeoutMs int    `json:"timeoutMs"`
 }
 
-// DiscoveryResult is the outcome for one /24.
+// DiscoveryResult is the outcome for one scanned address.
 type DiscoveryResult struct {
 	Subnet     string `json:"subnet"`
 	Found      bool   `json:"found"`
@@ -161,10 +161,36 @@ func hosts4(p netip.Prefix) []string {
 	return out
 }
 
-// Discover scans every /24 concurrently (bounded by cfg.Workers) and reports the
-// first host that answers ICMP in each one. Results stream through onResult.
+// Discover probes every usable IPv4 address in the CIDR and reports each completed host.
 func Discover(ctx context.Context, cfg DiscoveryConfig, onResult func(DiscoveryResult)) error {
-	subnets, err := Split24(cfg.Network)
+	return discover(ctx, cfg, onResult, ICMPOnce)
+}
+
+func discoveryRange(cidr string) (netip.Prefix, uint64, uint64, error) {
+	p, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+	if err != nil {
+		return p, 0, 0, fmt.Errorf("rede inválida: %w", err)
+	}
+	if !p.Addr().Is4() {
+		return p, 0, 0, fmt.Errorf("apenas IPv4 é suportado")
+	}
+	p = p.Masked()
+	first := uint64(addrToUint32(p.Addr()))
+	end := first + (uint64(1) << (32 - p.Bits()))
+	if p.Bits() < 31 {
+		first++
+		end--
+	}
+	return p, first, end, nil
+}
+
+func DiscoveryHostCount(cidr string) (uint64, error) {
+	_, first, end, err := discoveryRange(cidr)
+	return end - first, err
+}
+
+func discover(ctx context.Context, cfg DiscoveryConfig, onResult func(DiscoveryResult), probe func(context.Context, string, time.Duration) (bool, float64, error)) error {
+	prefix, first, end, err := discoveryRange(cfg.Network)
 	if err != nil {
 		return err
 	}
@@ -181,64 +207,52 @@ func Discover(ctx context.Context, cfg DiscoveryConfig, onResult func(DiscoveryR
 		timeout = DefaultPingTimeout
 	}
 
-	sem := make(chan struct{}, workers)
-	results := make(chan DiscoveryResult, len(subnets))
-	for _, prefix := range subnets {
-		prefix := prefix
-		go func() {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			results <- scanSubnet(ctx, prefix, count, timeout)
-		}()
-	}
-
-	var firstErr error
-	for range subnets {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case r := <-results:
-			if r.Err != nil && firstErr == nil && !errors.Is(r.Err, context.Canceled) {
-				firstErr = r.Err
-			}
-			onResult(r)
-		}
-	}
-	return firstErr
-}
-
-// scanSubnet returns at the first address that answers a single ICMP probe.
-// Each probe is a fresh one-shot echo (pro-bing); the per-host packet count
-// from the UI is applied as consecutive attempts, matching the old behaviour
-// of "tries before giving up".
-func scanSubnet(ctx context.Context, p netip.Prefix, tries int, timeout time.Duration) DiscoveryResult {
-	res := DiscoveryResult{Subnet: p.String()}
-	for _, ip := range hosts4(p) {
-		if ctx.Err() != nil {
-			res.Cancelled = true
-			return res
-		}
-		for attempt := 0; attempt < tries; attempt++ {
-			if ctx.Err() != nil {
-				res.Cancelled = true
-				return res
-			}
-			ok, _, err := ICMPOnce(ctx, ip, timeout)
-			if err != nil {
-				if isPrivilege(err) {
-					res.Err = err
-					return res
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	workers = min(workers, 256, int(min(end-first, 256)))
+	results := make(chan DiscoveryResult)
+	var wg sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func(start uint64) {
+			defer wg.Done()
+			for n := start; n < end && ctx.Err() == nil; n += uint64(workers) {
+				ip := uint32ToAddr(uint32(n)).String()
+				r := DiscoveryResult{Subnet: prefix.String()}
+				for r.Attempts < count && ctx.Err() == nil {
+					r.Attempts++
+					ok, _, err := probe(ctx, ip, timeout)
+					if err != nil {
+						if isPrivilege(err) {
+							r.Err = err
+						}
+						break
+					}
+					if ok {
+						r.Found, r.FoundIP = true, ip
+						break
+					}
 				}
-				break // unreachable context or dead socket for this subnet
+				select {
+				case results <- r:
+				case <-ctx.Done():
+					return
+				}
 			}
-			if ok {
-				res.Found = true
-				res.FoundIP = ip
-				res.Attempts++
-				return res
-			}
-		}
-		res.Attempts++
+		}(first + uint64(worker))
 	}
-	return res
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+	for r := range results {
+		if r.Err != nil {
+			return r.Err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		onResult(r)
+	}
+	return ctx.Err()
 }

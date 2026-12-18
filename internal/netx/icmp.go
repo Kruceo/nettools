@@ -185,7 +185,7 @@ func ICMP(ctx context.Context, host string, cfg ICMPConfig) ICMPResult {
 
 // ICMPOnce sends a single echo request. It backs discovery, where thousands of
 // hosts get one packet each and full statistics would be waste.
-func ICMPOnce(ctx context.Context, host string, timeout time.Duration) (bool, float64, error) {
+func icmpOnceProBing(ctx context.Context, host string, timeout time.Duration) (bool, float64, error) {
 	if timeout <= 0 {
 		timeout = DefaultPingTimeout
 	}
@@ -193,9 +193,8 @@ func ICMPOnce(ctx context.Context, host string, timeout time.Duration) (bool, fl
 	if err != nil {
 		return false, 0, classifyICMPError(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- pinger.RunWithContext(ctx) }()
-	err = <-done
+	pinger.Timeout = timeout
+	err = pinger.RunWithContext(ctx)
 	stats := pinger.Statistics()
 	if ctx.Err() != nil {
 		return false, 0, ctx.Err()
@@ -206,8 +205,8 @@ func ICMPOnce(ctx context.Context, host string, timeout time.Duration) (bool, fl
 	if err != nil {
 		// A host that simply did not answer is not an error, but a socket the
 		// user cannot open is.
-		if isPrivilege(err) {
-			return false, 0, classifyICMPError(err)
+		if classified := classifyICMPError(err); isPrivilege(classified) {
+			return false, 0, classified
 		}
 		return false, 0, nil
 	}

@@ -388,12 +388,14 @@ icmpUI.form.addEventListener("submit", async (e) => {
   icmpUI.bar.style.width = "0%";
   icmpUI.status.textContent = t("common.starting");
 
-  const n = await guard(() => app().Subnets(icmpUI.network.value), "Network");
+  const n = await guard(() => app().DiscoveryHostCount(icmpUI.network.value), "Network");
   if (n === FAILED) {
     icmpUI.status.textContent = t("common.ready");
     return;
   }
 
+  setBusy(icmpUI, true);
+  icmpAppend(t("icmp.scanning", n, icmpUI.network.value));
   const ok = await guard(
     () =>
       app().StartDiscovery({
@@ -406,11 +408,9 @@ icmpUI.form.addEventListener("submit", async (e) => {
     "Discovery",
   );
   if (ok === FAILED) {
+    setBusy(icmpUI, false);
     icmpUI.status.textContent = t("common.ready");
-    return;
   }
-  setBusy(icmpUI, true);
-  icmpAppend(t("icmp.scanning", n, icmpUI.network.value));
 });
 
 icmpUI.cancel.addEventListener("click", () => app().Cancel());
@@ -428,6 +428,10 @@ icmpUI.export.addEventListener("click", async () => {
 });
 
 events()("discovery:result", (r, done, total) => {
+  const pct = total ? Math.floor((done / total) * 100) : 0;
+  icmpUI.bar.style.width = `${pct}%`;
+  icmpUI.status.textContent = `${done}/${total} (${pct}%)`;
+  if (!r.found) return;
   icmpState.results.push(r);
   const status = r.cancelled ? "CANCELLED" : r.found ? "FOUND" : "-";
   const cls = r.cancelled ? "warn" : r.found ? "ok" : "muted";
@@ -442,14 +446,19 @@ events()("discovery:result", (r, done, total) => {
   icmpUI.table.appendChild(tr);
 
   icmpAppend(`${r.subnet}\t${status}\t${r.found_ip || ""}\ttries:${r.attempts}`);
-  icmpUI.counter.textContent = t("msg.subnets", icmpState.results.length);
+  icmpUI.counter.textContent = t("icmp.hostsFound", icmpState.results.length);
 
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  icmpUI.bar.style.width = `${pct}%`;
-  icmpUI.status.textContent = `${done}/${total} (${pct}%)`;
+});
+
+events()("discovery:cancelled", () => {
+  setBusy(icmpUI, false);
+  icmpUI.export.disabled = icmpState.results.length === 0;
+  icmpUI.status.textContent = "CANCELLED";
 });
 
 events()("discovery:error", (msg) => {
+  setBusy(icmpUI, false);
+  icmpUI.export.disabled = icmpState.results.length === 0;
   icmpAppend(`${t("msg.errorPrefix")}: ${msg}`);
   toast(msg, true);
 });
