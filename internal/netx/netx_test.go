@@ -90,8 +90,11 @@ func TestParsePingStats(t *testing.T) {
 }
 
 func TestParsePorts(t *testing.T) {
-	got := ParsePorts("443, 80;8080|22")
-	want := []int{22, 80, 443, 8080}
+	got, err := ParsePorts("443, 80;8080|22,80-82")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int{22, 80, 81, 82, 443, 8080}
 	if len(got) != len(want) {
 		t.Fatalf("ParsePorts = %v, quer %v", got, want)
 	}
@@ -100,14 +103,20 @@ func TestParsePorts(t *testing.T) {
 			t.Fatalf("ParsePorts = %v, quer %v", got, want)
 		}
 	}
-	if out := ParsePorts("0,70000,abc,"); len(out) != 0 {
-		t.Errorf("portas inválidas deveriam ser descartadas, veio %v", out)
+	for _, invalid := range []string{"0", "65536", "abc", "2000-1000", "1-", "1-2-3"} {
+		out, err := ParsePorts("443," + invalid)
+		if target, ok := err.(*TCPTargetError); out != nil || !ok || target.Item != invalid {
+			t.Errorf("invalid %q: got %v, %v", invalid, out, err)
+		}
 	}
 }
 
 func TestParseHosts(t *testing.T) {
-	got := ParseHosts(" 8.8.8.8, 1.1.1.1 8.8.8.8 ; exemplo.com ")
-	want := []string{"8.8.8.8", "1.1.1.1", "exemplo.com"}
+	got, _, err := ParseTCPTargets("1.1.1.1, 192.0.2.1/30 192.0.2.2/31; exemplo.com,2001:db8::2/127,2001:0db8::3", "443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"1.1.1.1", "192.0.2.0", "192.0.2.1", "192.0.2.2", "192.0.2.3", "exemplo.com", "2001:db8::2", "2001:db8::3"}
 	if len(got) != len(want) {
 		t.Fatalf("ParseHosts = %v, quer %v", got, want)
 	}

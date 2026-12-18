@@ -124,8 +124,9 @@ function tcpAppend(line) {
   tcpUI.log.scrollTop = tcpUI.log.scrollHeight;
 }
 
-tcpUI.form.addEventListener("submit", async (e) => {
-  e.preventDefault();
+events()("tcp:started", () => {
+  setBusy(tcpUI, true);
+  tcpUI.export.disabled = true;
   tcpState.attempts = [];
   tcpState.summaries = [];
   tcpState.total = 0;
@@ -135,8 +136,14 @@ tcpUI.form.addEventListener("submit", async (e) => {
   tcpUI.counter.textContent = "";
   tcpUI.bar.style.width = "0%";
   tcpUI.status.textContent = t("common.starting");
+});
 
-  const ok = await guard(
+let tcpSubmitting = false;
+tcpUI.form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (tcpSubmitting || tcpUI.start.disabled) return;
+  tcpSubmitting = true;
+  await guard(
     () =>
       app().StartTCPPing({
         hosts: tcpUI.hosts.value,
@@ -149,11 +156,7 @@ tcpUI.form.addEventListener("submit", async (e) => {
       }),
     "TCP ping",
   );
-  if (ok === FAILED) {
-    tcpUI.status.textContent = t("common.ready");
-    return;
-  }
-  setBusy(tcpUI, true);
+  tcpSubmitting = false;
 });
 
 tcpUI.cancel.addEventListener("click", () => app().Cancel());

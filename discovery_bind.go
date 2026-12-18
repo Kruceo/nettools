@@ -98,13 +98,23 @@ type TCPRequest struct {
 // completion on "tcp:done".
 func (a *App) StartTCPPing(req TCPRequest) error {
 	ui := i18n.UITexts(i18n.Parse(req.Lang))
-	hosts := netx.ParseHosts(req.Hosts)
-	if len(hosts) == 0 {
-		return fmt.Errorf("%s", ui.ErrNoHosts)
-	}
-	ports := netx.ParsePorts(req.Ports)
-	if len(ports) == 0 {
-		return fmt.Errorf("%s", ui.ErrNoPorts)
+	hosts, ports, err := netx.ParseTCPTargets(req.Hosts, req.Ports)
+	if err != nil {
+		if target, ok := err.(*netx.TCPTargetError); ok {
+			switch target.Kind {
+			case "noHosts":
+				return fmt.Errorf("%s", ui.ErrNoHosts)
+			case "noPorts":
+				return fmt.Errorf("%s", ui.ErrNoPorts)
+			case "badCIDR":
+				return fmt.Errorf(ui.ErrBadCIDR, target.Item)
+			case "badPort":
+				return fmt.Errorf(ui.ErrBadPort, target.Item)
+			case "tooManyPairs":
+				return fmt.Errorf(ui.ErrTooManyPairs, netx.MaxTCPPairs)
+			}
+		}
+		return err
 	}
 	ctx, release := a.setRun(&a.tcp)
 
@@ -114,6 +124,7 @@ func (a *App) StartTCPPing(req TCPRequest) error {
 			a.emit("tcp:done")
 		}()
 		total := len(hosts) * len(ports)
+		a.emit("tcp:started")
 		err := netx.TCPPing(ctx, netx.TCPConfig{
 			Hosts:    hosts,
 			Ports:    ports,

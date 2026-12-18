@@ -3,7 +3,7 @@ package netx
 import (
 	"context"
 	"fmt"
-	"sort"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -162,7 +162,7 @@ func finalize(sum Summary, rtts []float64) Summary {
 
 // TCPPingOnce dials host:port and measures the connect latency.
 func TCPPingOnce(ctx context.Context, host string, port int, timeout time.Duration) Attempt {
-	addr := fmt.Sprintf("%s:%d", host, port)
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	start := time.Now()
 	d := netDialer(timeout)
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -178,33 +178,6 @@ func TCPPingOnce(ctx context.Context, host string, port int, timeout time.Durati
 	a.RTTMs = round2(float64(elapsed.Microseconds()) / 1000)
 	a.ElapsedMs = a.RTTMs
 	return a
-}
-
-// ParsePorts parses "80,443;8080|22" into sorted unique ports.
-func ParsePorts(txt string) []int {
-	seen := map[int]bool{}
-	for _, part := range strings.FieldsFunc(txt, func(r rune) bool {
-		return r == ',' || r == ';' || r == '|' || r == ' '
-	}) {
-		p, err := strconv.Atoi(strings.TrimSpace(part))
-		if err != nil || p < 1 || p > 65535 {
-			continue
-		}
-		seen[p] = true
-	}
-	out := make([]int, 0, len(seen))
-	for p := range seen {
-		out = append(out, p)
-	}
-	sort.Ints(out)
-	return out
-}
-
-// ParseHosts parses a comma/space separated host list, removing duplicates.
-func ParseHosts(txt string) []string {
-	return dedup(strings.FieldsFunc(txt, func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n'
-	}))
 }
 
 func dedup(in []string) []string {

@@ -52,6 +52,10 @@ type UI struct {
 	ErrNeedTarget string
 	ErrBadTarget  string
 	ErrNeedHost   string
+
+	ErrBadCIDR      string
+	ErrBadPort      string
+	ErrTooManyPairs string
 }
 
 // UITexts returns the dialog/error strings for lang.
@@ -66,6 +70,10 @@ func UITexts(lang Lang) UI {
 			ErrNeedTarget: "informe um domínio, IP ou host:porta",
 			ErrBadTarget:  "alvo inválido: %q",
 			ErrNeedHost:   "informe o host (domínio ou IP)",
+
+			ErrBadCIDR:      "rede CIDR inválida: %q",
+			ErrBadPort:      "porta ou intervalo inválido: %q (use portas de 1 a 65535)",
+			ErrTooManyPairs: "o limite é de %d pares únicos de host e porta; reduza a lista de hosts ou portas",
 		}
 	}
 	return UI{
@@ -77,5 +85,9 @@ func UITexts(lang Lang) UI {
 		ErrNeedTarget: "enter a domain, IP or host:port",
 		ErrBadTarget:  "invalid target: %q",
 		ErrNeedHost:   "enter the host (domain or IP)",
+
+		ErrBadCIDR:      "invalid CIDR network: %q",
+		ErrBadPort:      "invalid port or range: %q (use ports 1 through 65535)",
+		ErrTooManyPairs: "the limit is %d unique host and port pairs; shorten the host or port list",
 	}
 }

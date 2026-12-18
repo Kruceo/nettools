@@ -26,8 +26,8 @@ const I18N = {
       "common.cancelling": "Stopping…",
       "common.completed": "Completed",
 
-      "tcp.hosts": "Hosts <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Separate multiple hosts with commas, e.g. 8.8.8.8,1.1.1.1\">i</span>",
-      "tcp.ports": "Ports <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Comma-separated ports, e.g. 443,80,53\">i</span>",
+      "tcp.hosts": "Hosts <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Hostnames, IPs or CIDR networks, separated by commas, e.g. 1.1.1.1,192.168.1.0/30\">i</span>",
+      "tcp.ports": "Ports <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Comma-separated ports or inclusive ranges, e.g. 443,80,1000-2000\">i</span>",
       "tcp.attempts": "Attempts",
       "tcp.interval": "Interval (s)",
       "tcp.timeout": "Timeout (s)",
@@ -123,8 +123,8 @@ const I18N = {
       "common.cancelling": "Parando…",
       "common.completed": "Concluído",
 
-      "tcp.hosts": "Hosts <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Separe vários hosts por vírgula, ex.: 8.8.8.8,1.1.1.1\">i</span>",
-      "tcp.ports": "Portas <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Portas separadas por vírgula, ex.: 443,80,53\">i</span>",
+      "tcp.hosts": "Hosts <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Domínios, IPs ou redes CIDR separados por vírgula, ex.: 1.1.1.1,192.168.1.0/30\">i</span>",
+      "tcp.ports": "Portas <span class=\"hint\" tabindex=\"0\" role=\"note\" data-tip=\"Portas ou intervalos inclusivos separados por vírgula, ex.: 443,80,1000-2000\">i</span>",
       "tcp.attempts": "Tentativas",
       "tcp.interval": "Intervalo (s)",
       "tcp.timeout": "Timeout (s)",
