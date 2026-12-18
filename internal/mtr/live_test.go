@@ -57,6 +57,16 @@ func TestSessionAccumulates(t *testing.T) {
 	}
 }
 
+func TestSessionCountsZeroRTTReply(t *testing.T) {
+	s := NewSession()
+	s.Observe(fold(map[int]*hopStat{1: {host: "127.0.0.1"}}, 1))
+	s.Observe([]Hop{{Index: 1, Host: "*"}})
+	h := s.Snapshot()[0]
+	if h.Sent != 2 || h.Recv != 1 || h.Loss != 50 || h.Best != 0 {
+		t.Fatalf("expected one 0 ms reply and one timeout, got %+v", h)
+	}
+}
+
 func TestSessionNeverAnswered(t *testing.T) {
 	s := NewSession()
 	s.Observe([]Hop{{Index: 1, Host: "*"}, {Index: 2, Host: "*"}})

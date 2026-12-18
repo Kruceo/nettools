@@ -16,12 +16,12 @@ import (
 // reply carrying the responder's address and RTT — the same API tracert uses,
 // no administrator required, TTL per probe.
 //
-// Signatures (iphlpapi, both cdecl/stdcall via LazyProc):
+// Signatures (iphlpapi):
 //
 //	DWORD IcmpSendEcho2(HANDLE, HANDLE Event, PIO_APC_ROUTINE, PVOID ApcCtx,
 //	    IPAddr DestinationAddress /* value! */, LPVOID RequestData, WORD RequestSize,
 //	    PIP_OPTION_INFORMATION RequestOptions,
-//	    LPVOID ReplyBuffer, DWORD ReplySize, DWORD Timeout);              // 10 args
+//	    LPVOID ReplyBuffer, DWORD ReplySize, DWORD Timeout);              // 11 args
 //	DWORD Icmp6SendEcho2(HANDLE, HANDLE Event, PIO_APC_ROUTINE, PVOID ApcCtx,
 //	    SOCKADDR_IN6 *Source, SOCKADDR_IN6 *Dest,
 //	    LPVOID RequestData, WORD RequestSize, PIP_OPTION_INFORMATION RequestOptions,
@@ -30,6 +30,7 @@ import (
 var (
 	modiphlpapi         = windows.NewLazySystemDLL("iphlpapi.dll")
 	procIcmpCreateFile  = modiphlpapi.NewProc("IcmpCreateFile")
+	procIcmp6CreateFile = modiphlpapi.NewProc("Icmp6CreateFile")
 	procIcmpCloseHandle = modiphlpapi.NewProc("IcmpCloseHandle")
 	procIcmpSendEcho2   = modiphlpapi.NewProc("IcmpSendEcho2")
 	procIcmp6SendEcho2  = modiphlpapi.NewProc("Icmp6SendEcho2")
@@ -57,10 +58,11 @@ type icmpEchoReply struct {
 	Options  ipOptionInformation
 }
 
-// icmpv6EchoReply mirrors ICMPV6_ECHO_REPLY: a full SOCKADDR_IN6 (28 bytes),
-// then Status and RTT.
+// icmpv6EchoReply mirrors ICMPV6_ECHO_REPLY. The packed IPV6_ADDRESS_EX
+// stores port, flow info, address and scope ID, without a family field.
 type icmpv6EchoReply struct {
-	Address [28]byte // sockaddr_in6
+	Address [26]byte
+	_       [2]byte // align Status
 	Status  uint32
 	RTT     uint32
 }
@@ -109,7 +111,7 @@ func traceRound(ctx context.Context, opt Options) ([]Hop, error) {
 		timeoutMs = 100
 	}
 
-	handle, err := icmpOpen()
+	handle, err := icmpOpen(v6)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +181,7 @@ func sameHost(host string, ip net.IP) bool {
 // engineAvailable reports whether an ICMP handle can be opened: on Windows
 // IcmpCreateFile works for ordinary users, so this rarely fails.
 func engineAvailable() bool {
-	h, err := icmpOpen()
+	h, err := icmpOpen(false)
 	if err != nil {
 		return false
 	}
@@ -188,8 +190,12 @@ func engineAvailable() bool {
 }
 
 // icmpOpen creates the ICMP handle.
-func icmpOpen() (uintptr, error) {
-	h, _, callErr := procIcmpCreateFile.Call()
+func icmpOpen(v6 bool) (uintptr, error) {
+	proc := procIcmpCreateFile
+	if v6 {
+		proc = procIcmp6CreateFile
+	}
+	h, _, callErr := proc.Call()
 	if h == 0 || h == ^uintptr(0) {
 		return 0, classifyPrivilege(callErr)
 	}
@@ -219,7 +225,7 @@ func icmp4Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 
 	n, _, _ := procIcmpSendEcho2.Call(
 		handle,
-		0, 0, // event and APC: 0 = blocking mode
+		0, 0, 0, // event, APC routine, and APC context: synchronous call
 		uintptr(binary.LittleEndian.Uint32(dst[:])),
 		uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)),
 		uintptr(unsafe.Pointer(&opts)),
@@ -260,7 +266,7 @@ func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 
 	n, _, _ := procIcmp6SendEcho2.Call(
 		handle,
-		0, 0, // event and APC: 0 = blocking mode
+		0, 0, 0, // event, APC routine, and APC context: synchronous call
 		uintptr(unsafe.Pointer(&src[0])),
 		uintptr(unsafe.Pointer(&dst[0])),
 		uintptr(unsafe.Pointer(&payload[0])), uintptr(len(payload)),
@@ -275,7 +281,7 @@ func icmp6Send(handle uintptr, ip net.IP, ttl uint8, payload []byte, timeoutMs u
 	if !answeredStatus(r.Status) {
 		return 0, "", false
 	}
-	addr := net.IP(r.Address[8:24]).String()
+	addr := net.IP(r.Address[6:22]).String()
 	return float64(r.RTT), addr, true
 }
 

@@ -58,7 +58,7 @@ func (s *Session) Observe(round []Hop) {
 		if rtt <= 0 {
 			rtt = h.Avg
 		}
-		if rtt > 0 {
+		if h.Recv > 0 || rtt > 0 { // Windows reports sub-millisecond replies as 0 ms.
 			st.recv++
 			st.last = rtt
 			st.sum += rtt
