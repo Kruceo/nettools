@@ -3,12 +3,13 @@ package mtr
 import (
 	"context"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 )
 
-// liveEnabled gates the tests that shell out to a real trace tool: CI runners
-// ship none (and need privileges for mtr), so this is an opt-in check.
+// liveEnabled gates the tests that probe the real network stack: CI runners
+// ship no ICMP privileges for the test user, so this is an opt-in check.
 func liveEnabled(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
@@ -17,13 +18,13 @@ func liveEnabled(t *testing.T) {
 	if os.Getenv("NETTOOLS_LIVE") != "1" {
 		t.Skip("set NETTOOLS_LIVE=1 to run the live trace tests")
 	}
-	if len(availableTools()) == 0 {
-		t.Skip("no trace tool installed (mtr, traceroute, tracepath, pathping)")
+	if !engineAvailable() {
+		t.Skipf("no ICMP privileges on this host (%s): %s", runtime.GOOS, privilegeHint())
 	}
 }
 
 // TestTraceLiveLive runs a few short rounds against the host itself, so the
-// session accumulation is exercised against a real tool.
+// session accumulation is exercised against the builtin engine.
 func TestTraceLiveLive(t *testing.T) {
 	liveEnabled(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

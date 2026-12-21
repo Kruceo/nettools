@@ -1,6 +1,8 @@
+// mtr_bind.go wires the MTR tab to the builtin engine.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,8 +19,9 @@ type MTRRequest struct {
 }
 
 // StartMTR traces the path to the target in a loop, WinMTR style: every round
-// folds into accumulated per-hop statistics, emitted on "mtr:stats" so the table
-// updates live. Raw tool output streams on "mtr:line"; "mtr:done" ends the run.
+// folds into accumulated per-hop statistics, emitted on "mtr:stats" so the
+// table updates live. "mtr:privileges" carries the per-OS permission hint when
+// ICMP is not available to the user; "mtr:done" ends the run.
 func (a *App) StartMTR(req MTRRequest) error {
 	ui := i18n.UITexts(i18n.Parse(req.Lang))
 	if strings.TrimSpace(req.Target) == "" {
@@ -28,17 +31,7 @@ func (a *App) StartMTR(req MTRRequest) error {
 	ctx, release := a.setRun(&a.mtr)
 	go func() {
 		rounds := 0
-		var tool string
-		defer func() {
-			if !release() {
-				return // superseded by a newer run: stay silent
-			}
-			if ctx.Err() != nil {
-				a.emit("mtr:cancelled")
-				return
-			}
-			a.emit("mtr:done", rounds, tool)
-		}()
+		var runErr error
 
 		opt := mtr.Options{
 			Target: req.Target,
@@ -49,14 +42,35 @@ func (a *App) StartMTR(req MTRRequest) error {
 		err := mtr.TraceLive(ctx, opt,
 			func(st mtr.LiveStats) {
 				rounds = st.Rounds
-				tool = st.Tool
 				a.emit("mtr:stats", st.Hops, st.Rounds)
 			},
 			func(line string) { a.emit("mtr:line", line) },
 		)
-		if err != nil && ctx.Err() == nil {
-			a.emit("mtr:error", err.Error())
+		runErr = err
+
+		// The outcome must be decided before release(): it cancels the context,
+		// which would otherwise make every natural completion look cancelled.
+		outcome := "done"
+		switch {
+		case err != nil && errors.Is(err, mtr.ErrNeedPrivileges):
+			outcome = "privileges"
+		case ctx.Err() != nil:
+			outcome = "cancelled"
 		}
+
+		defer func() {
+			if !release() {
+				return // superseded by a newer run: stay silent
+			}
+			switch outcome {
+			case "privileges":
+				a.emit("mtr:privileges", runErr.Error())
+			case "cancelled":
+				a.emit("mtr:cancelled")
+			default:
+				a.emit("mtr:done", rounds)
+			}
+		}()
 	}()
 	return nil
 }

@@ -3,6 +3,7 @@ package diag
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -14,8 +15,18 @@ import (
 
 	"nettools/internal/execx"
 	"nettools/internal/i18n"
+	"nettools/internal/mtr"
 	"nettools/internal/netx"
 )
+
+// macSwVers reads the macOS product version (darwin only, via execx).
+func macSwVers(ctx context.Context) (string, error) {
+	res := execx.Run(ctx, 5*time.Second, "sw_vers", "-productVersion")
+	if res.Err != nil {
+		return "", res.Err
+	}
+	return res.Stdout, nil
+}
 
 // PingCount is the number of ICMP packets used by the diagnostic.
 const PingCount = 20
@@ -132,19 +143,14 @@ func Run(ctx context.Context, rep Reporter, target Target, opt Options) {
 }
 
 func osRelease() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	switch runtime.GOOS {
 	case "windows":
-		if r := execx.Run(context.Background(), 5*time.Second, "cmd", "/c", "ver"); r.Code == 0 {
-			if s := strings.TrimSpace(r.Output()); s != "" {
-				return "Windows " + strings.TrimPrefix(s, "Microsoft Windows ")
-			}
-		}
 		return "Windows"
 	case "darwin":
-		if r := execx.Run(context.Background(), 5*time.Second, "sw_vers", "-productVersion"); r.Code == 0 {
-			if s := strings.TrimSpace(r.Output()); s != "" {
-				return "macOS " + s
-			}
+		if data, err := macSwVers(ctx); err == nil && strings.TrimSpace(data) != "" {
+			return "macOS " + strings.TrimSpace(data)
 		}
 		return "macOS"
 	default:
@@ -285,28 +291,30 @@ func resolveDNS(ctx context.Context, host string, t i18n.Diag, rep Reporter) []s
 	return ips
 }
 
+func isPrivilege(err error) bool {
+	return errors.Is(err, netx.ErrNeedPrivileges) || errors.Is(err, mtr.ErrNeedPrivileges)
+}
+
 func testPing(ctx context.Context, host string, count int, t i18n.Diag, rep Reporter) {
-	res := netx.Ping(ctx, host, count, netx.DefaultPingTimeout)
-	if !res.OK {
+	res := netx.ICMP(ctx, host, netx.ICMPConfig{Count: count, Timeout: netx.DefaultPingTimeout})
+	if res.Err != nil && isPrivilege(res.Err) {
+		rep.Line(t.ErrNeedPrivileges)
+		return
+	}
+	if res.Recv == 0 {
 		rep.Line(t.PingFailed)
-		if strings.TrimSpace(res.Output) != "" {
-			rep.Line(res.Output)
+		if res.LastError != "" {
+			rep.Line(res.LastError)
 		}
 		return
 	}
-	rep.Line(fmt.Sprintf(t.PingOK, count))
-	if mn, avg, mx, ok := netx.ParsePingStats(res.Output); ok {
-		rep.Line(fmt.Sprintf(t.TimeMin, mn))
-		rep.Line(fmt.Sprintf(t.TimeAvg, avg))
-		rep.Line(fmt.Sprintf(t.TimeMax, mx))
-	}
-	if res.PacketLoss != "" {
-		rep.Line(fmt.Sprintf(t.PacketLoss, res.PacketLoss))
-	}
-	rep.Line("")
-	rep.Line(t.FullPingOut)
-	for _, line := range splitLines(res.Output) {
-		rep.Line(line)
+	rep.Line(fmt.Sprintf(t.PingOK, res.Sent))
+	rep.Line(fmt.Sprintf(t.TimeMin, res.MinMs))
+	rep.Line(fmt.Sprintf(t.TimeAvg, res.AvgMs))
+	rep.Line(fmt.Sprintf(t.TimeMax, res.MaxMs))
+	rep.Line(fmt.Sprintf(t.PacketLoss, fmt.Sprintf("%.1f%%", res.LossPct)))
+	if res.StdDevMs > 0 {
+		rep.Line(fmt.Sprintf(t.TimeStdDev, res.StdDevMs))
 	}
 }
 
@@ -374,79 +382,45 @@ func testTCPPort(ctx context.Context, host string, port int, resolved []string, 
 	}
 }
 
-// traceroute tries mtr, then tracepath, then traceroute (tracert on Windows).
+// traceroute traces the path with the builtin engine (one round, capped at 15
+// hops) for each resolved address, v4 first.
 func traceroute(ctx context.Context, host string, resolved []string, t i18n.Diag, rep Reporter) {
-	isIPv6 := strings.Contains(host, ":")
+	targets := []string{host}
 	for _, ip := range resolved {
-		if strings.Contains(ip, ":") {
-			isIPv6 = true
+		if net.ParseIP(ip) != nil && ip != host {
+			targets = append(targets, ip)
 		}
 	}
 
-	if runtime.GOOS == "windows" {
-		res := execx.Run(ctx, 40*time.Second, "tracert", "-d", "-h", "15", host)
-		if strings.TrimSpace(res.Output()) != "" {
-			rep.Line(strings.TrimSpace(res.Output()))
-		} else if res.Err != nil {
-			rep.Line(fmt.Sprintf(t.TrFailed, "tracert") + " " + res.Err.Error())
-		} else {
-			rep.Line(fmt.Sprintf(t.TrNoOutput, "tracert"))
+	for i, target := range targets {
+		if ctx.Err() != nil {
+			return
 		}
-		return
-	}
-
-	type tool struct {
-		name string
-		args []string
-	}
-	tools := []tool{
-		{"mtr", []string{"-n", "-c", "1", "-r"}},
-		{"tracepath", []string{"-n"}},
-		{"traceroute", []string{"-n", "-m", "15"}},
-	}
-	tried := false
-	for i, tl := range tools {
-		if !execx.Available(tl.name) {
-			continue
+		if i > 0 {
+			rep.Line("")
 		}
-		tried = true
-		args := append([]string{}, tl.args...)
-		if isIPv6 {
-			args = append(args, "-6")
-		}
-		args = append(args, host)
-		res := execx.Run(ctx, 40*time.Second, tl.name, args...)
-		out := strings.TrimSpace(res.Output())
-		// A tool that could not even start (mtr needs privileges, for instance)
-		// writes to stderr; try the next one instead of reporting garbage.
-		if res.Code != 0 || out == "" || looksLikeFailure(out) {
-			if i == len(tools)-1 {
-				rep.Line(fmt.Sprintf(t.TrFailed, tl.name))
-				if out != "" {
-					rep.Line(out)
-				}
-			} else {
-				rep.Line(fmt.Sprintf(t.TrNotAvailable, tl.name))
+		isIPv6 := strings.Contains(target, ":")
+		hops, _, err := mtr.Trace(ctx, mtr.Options{
+			Target: target,
+			MaxHop: 15,
+			IPv6:   isIPv6,
+		}, nil)
+		if err != nil {
+			if errors.Is(err, mtr.ErrNeedPrivileges) {
+				rep.Line(t.ErrNeedPrivileges)
+				return
 			}
+			rep.Line(fmt.Sprintf(t.TrFailed, "builtin") + " " + err.Error())
 			continue
 		}
-		rep.Line(tl.name + ":")
-		rep.Line(out)
-		return
-	}
-	if !tried {
-		rep.Line(t.TrNoneFound)
-	}
-}
-
-// looksLikeFailure spots a tool that ran but could not do its job.
-func looksLikeFailure(out string) bool {
-	for _, marker := range []string{"Failure to", "Invalid argument", "command not found"} {
-		if strings.Contains(out, marker) {
-			return true
+		for _, h := range hops {
+			if h.Recv > 0 {
+				rep.Line(fmt.Sprintf("%2d  %-39s  %8.2f ms", h.Index, h.Host, h.Last))
+			} else {
+				rep.Line(fmt.Sprintf("%2d  *", h.Index))
+			}
 		}
 	}
-	return false
 }
 
 func testDefaultPorts(ctx context.Context, host string, opt Options, t i18n.Diag, rep Reporter) {

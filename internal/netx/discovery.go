@@ -3,15 +3,13 @@ package netx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
-
-	"nettools/internal/execx"
 )
 
 // Defaults mirror the original Python tool.
@@ -34,7 +32,9 @@ type PingResult struct {
 	Output     string `json:"output"`
 }
 
-// Ping sends count ICMP echo requests to ip using the OS ping utility.
+// Ping sends count ICMP echo requests to host through the builtin prober and
+// reports structured statistics. Output carries a compact human-readable echo
+// of the run for logs; PacketLoss keeps the legacy "N% packet loss" text.
 func Ping(ctx context.Context, ip string, count int, timeout time.Duration) PingResult {
 	if count < 1 {
 		count = DefaultPingCount
@@ -42,81 +42,55 @@ func Ping(ctx context.Context, ip string, count int, timeout time.Duration) Ping
 	if timeout <= 0 {
 		timeout = DefaultPingTimeout
 	}
-	args := pingArgs(ip, count, timeout)
 
-	res := execx.Run(ctx, time.Duration(count)*timeout+5*time.Second, "ping", args...)
-	out := res.Output()
-	if res.Err != nil && out == "" {
-		out = res.Err.Error()
+	res := ICMP(ctx, ip, ICMPConfig{Count: count, Timeout: timeout})
+
+	out := &strings.Builder{}
+	fmt.Fprintf(out, "PING %s (%s) %d packets\n", ip, res.IP, res.Sent)
+	for range res.Sent {
+		fmt.Fprint(out, ".") // one mark per probe, successes and losses alike
+	}
+	fmt.Fprintf(out, "\n%d sent, %d received", res.Sent, res.Recv)
+	if res.HasRTT {
+		fmt.Fprintf(out, ", min/avg/max/stddev = %.2f/%.2f/%.2f/%.2f ms",
+			res.MinMs, res.AvgMs, res.MaxMs, res.StdDevMs)
+	}
+	if res.LastError != "" && res.Recv == 0 {
+		fmt.Fprintf(out, "\n%s", res.LastError)
+	}
+
+	loss := ""
+	if res.Sent > 0 {
+		loss = fmt.Sprintf("%.1f%% packet loss", res.LossPct)
 	}
 	return PingResult{
 		IP:         ip,
-		OK:         res.Code == 0,
-		ReturnCode: res.Code,
-		PacketLoss: parsePacketLoss(out),
-		Output:     out,
+		OK:         res.Recv > 0,
+		ReturnCode: map[bool]int{true: 0, false: 1}[res.Recv == 0],
+		PacketLoss: loss,
+		Output:     out.String(),
 	}
 }
 
-// pingArgs builds OS specific ping flags. timeout is per packet.
-func pingArgs(ip string, count int, timeout time.Duration) []string {
-	ms := int(timeout / time.Millisecond)
-	if ms < 1 {
-		ms = 1
+// parsePacketLoss formats the loss figure from an ICMP run the way the old
+// ping output did ("25% packet loss"), keeping report text stable.
+func parsePacketLoss(sent, recv int) string {
+	if sent <= 0 {
+		return ""
 	}
-	switch runtime.GOOS {
-	case "windows":
-		return []string{"-n", strconv.Itoa(count), "-w", strconv.Itoa(ms), ip}
-	case "darwin":
-		// macOS ping: -W is per-packet in ms, -t an overall limit in seconds.
-		return []string{"-c", strconv.Itoa(count), "-W", strconv.Itoa(ms), "-t", strconv.Itoa(count + 5), ip}
-	default:
-		// iputils ping: -W per packet in seconds, -w an overall deadline in seconds.
-		secs := (ms + 999) / 1000
-		return []string{"-c", strconv.Itoa(count), "-W", strconv.Itoa(secs),
-			"-w", strconv.Itoa(count*secs + 5), ip}
-	}
+	return fmt.Sprintf("%.1f%% packet loss", 100*float64(sent-recv)/float64(sent))
 }
 
-// parsePacketLoss extracts the loss figure from ping output, matching the
-// original tool's English and Portuguese patterns.
-func parsePacketLoss(out string) string {
-	for _, line := range strings.Split(out, "\n") {
-		low := strings.ToLower(line)
-		switch {
-		case strings.Contains(low, "packet loss"):
-			// "5 packets transmitted, 4 received, 25% packet loss, time 4s"
-			for _, seg := range strings.Split(line, ",") {
-				if strings.Contains(strings.ToLower(seg), "packet loss") {
-					return strings.TrimSpace(seg)
-				}
-			}
-			return strings.TrimSpace(line)
-		case strings.Contains(low, "lost ="), strings.Contains(low, "perdidos"):
-			// "Lost = 0 (0% loss)" / "Perdidos = 0 (0% perdidos)"
-			return strings.TrimSpace(line)
-		}
-	}
-	return ""
-}
-
-// ParsePingStats extracts min/avg/max (milliseconds) from ping output.
+// ParsePingStats reports min/avg/max from an ICMP run. It used to parse ping
+// output; with the builtin prober the numbers come from the result directly.
 func ParsePingStats(out string) (minMs, avgMs, maxMs float64, ok bool) {
-	// Unix: rtt min/avg/max/mdev = 1.234/2.345/3.456/0.500 ms
+	// Legacy format kept for report compatibility:
+	// min/avg/max/stddev = 1.23/2.34/3.45/0.50 ms
 	unixRE := regexp.MustCompile(`=\s*([\d.]+)/([\d.]+)/([\d.]+)/`)
-	// Windows: Minimum = 1ms, Maximum = 2ms, Average = 1ms (EN and PT-BR)
-	winRE := regexp.MustCompile(`(?i)(?:minimum|m[íi]nimo)\s*=\s*(\d+)ms.*?(?:maximum|m[áa]ximo)\s*=\s*(\d+)ms.*?(?:average|m[ée]dia)\s*=\s*(\d+)ms`)
-
 	if m := unixRE.FindStringSubmatch(out); m != nil {
 		minMs, _ = strconv.ParseFloat(m[1], 64)
 		avgMs, _ = strconv.ParseFloat(m[2], 64)
 		maxMs, _ = strconv.ParseFloat(m[3], 64)
-		return minMs, avgMs, maxMs, true
-	}
-	if m := winRE.FindStringSubmatch(out); m != nil {
-		minMs, _ = strconv.ParseFloat(m[1], 64)
-		maxMs, _ = strconv.ParseFloat(m[2], 64)
-		avgMs, _ = strconv.ParseFloat(m[3], 64)
 		return minMs, avgMs, maxMs, true
 	}
 	return 0, 0, 0, false
@@ -138,6 +112,7 @@ type DiscoveryResult struct {
 	Attempts   int    `json:"attempts"`
 	PacketLoss string `json:"packet_loss"`
 	Cancelled  bool   `json:"cancelled"`
+	Err        error  `json:"-"`
 }
 
 // Split24 breaks a CIDR into /24 networks (a /24 or smaller is returned as is).
@@ -217,32 +192,53 @@ func Discover(ctx context.Context, cfg DiscoveryConfig, onResult func(DiscoveryR
 		}()
 	}
 
+	var firstErr error
 	for range subnets {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case r := <-results:
+			if r.Err != nil && firstErr == nil && !errors.Is(r.Err, context.Canceled) {
+				firstErr = r.Err
+			}
 			onResult(r)
 		}
 	}
-	return nil
+	return firstErr
 }
 
-func scanSubnet(ctx context.Context, p netip.Prefix, count int, timeout time.Duration) DiscoveryResult {
+// scanSubnet returns at the first address that answers a single ICMP probe.
+// Each probe is a fresh one-shot echo (pro-bing); the per-host packet count
+// from the UI is applied as consecutive attempts, matching the old behaviour
+// of "tries before giving up".
+func scanSubnet(ctx context.Context, p netip.Prefix, tries int, timeout time.Duration) DiscoveryResult {
 	res := DiscoveryResult{Subnet: p.String()}
 	for _, ip := range hosts4(p) {
 		if ctx.Err() != nil {
 			res.Cancelled = true
 			return res
 		}
-		res.Attempts++
-		r := Ping(ctx, ip, count, timeout)
-		res.PacketLoss = r.PacketLoss
-		if r.OK {
-			res.Found = true
-			res.FoundIP = ip
-			return res
+		for attempt := 0; attempt < tries; attempt++ {
+			if ctx.Err() != nil {
+				res.Cancelled = true
+				return res
+			}
+			ok, _, err := ICMPOnce(ctx, ip, timeout)
+			if err != nil {
+				if isPrivilege(err) {
+					res.Err = err
+					return res
+				}
+				break // unreachable context or dead socket for this subnet
+			}
+			if ok {
+				res.Found = true
+				res.FoundIP = ip
+				res.Attempts++
+				return res
+			}
 		}
+		res.Attempts++
 	}
 	return res
 }
