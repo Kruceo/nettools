@@ -58,6 +58,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.querySelectorAll(".pane").forEach((p) => p.classList.remove("active"));
     tab.classList.add("active");
     $(`pane-${tab.dataset.tab}`).classList.add("active");
+    selectLog(tab.dataset.tab);
   });
 });
 
@@ -185,11 +186,9 @@ events()("tcp:attempt", (a) => {
   );
 });
 
-events()("tcp:summary", (s) => {
-  tcpState.summaries.push(s);
-  const tr = document.createElement("tr");
+function tcpRowHTML(s) {
   const lossClass = s.loss_pct === 0 ? "ok" : s.loss_pct < 100 ? "warn" : "fail";
-  tr.innerHTML = `
+  return `
     <td>${s.host}</td>
     <td>${s.port}</td>
     <td>${s.sent}</td>
@@ -199,7 +198,29 @@ events()("tcp:summary", (s) => {
     <td>${s.avg_ms ? fmt(s.avg_ms) : "—"}</td>
     <td>${s.max_ms ? fmt(s.max_ms) : "—"}</td>
     <td class="muted">${s.last_error ?? ""}</td>`;
-  tcpUI.table.appendChild(tr);
+}
+
+// Upsert the pair's row so the table fills while the run is still going.
+function tcpUpsertRow(s) {
+  const key = `${s.host}:${s.port}`;
+  const idx = tcpState.summaries.findIndex((x) => `${x.host}:${x.port}` === key);
+  if (idx >= 0) {
+    tcpState.summaries[idx] = s;
+    tcpUI.table.children[idx].innerHTML = tcpRowHTML(s);
+  } else {
+    tcpState.summaries.push(s);
+    const tr = document.createElement("tr");
+    tr.innerHTML = tcpRowHTML(s);
+    tcpUI.table.appendChild(tr);
+  }
+}
+
+// Live per-attempt totals: table only.
+events()("tcp:update", tcpUpsertRow);
+
+// Final per-pair summary: table row plus the log line.
+events()("tcp:summary", (s) => {
+  tcpUpsertRow(s);
   tcpAppend(
     t("msg.tcpSum", s.host, s.port, s.sent, s.recv,
       fmt(s.loss_pct, 1, "%"), fmt(s.min_ms), fmt(s.avg_ms), fmt(s.max_ms)),
@@ -479,6 +500,40 @@ events()("discovery:done", () => {
   icmpAppend(t("icmp.finished"));
 });
 
+/* ----------------------------- LOGS ----------------------------- */
+
+const logsPanel = $("logsPanel");
+const logsToggle = $("logsToggle");
+const logsClose = $("logsClose");
+const toolLogs = { tcp: $("tcpLog"), mtr: $("mtrLog"), icmp: $("icmpLog") };
+
+function setLogsOpen(open, restoreFocus = true) {
+  const wasOpen = !logsPanel.hidden;
+  logsPanel.hidden = !open;
+  logsToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    const log = logsPanel.querySelector(".log:not([hidden])");
+    if (log) log.scrollTop = log.scrollHeight;
+    logsClose.focus();
+  } else if (wasOpen && restoreFocus) {
+    logsToggle.focus();
+  }
+}
+
+function selectLog(tool) {
+  const log = toolLogs[tool];
+  logsToggle.hidden = !log;
+  for (const item of Object.values(toolLogs)) item.hidden = item !== log;
+  if (!log) setLogsOpen(false, false);
+  else if (!logsPanel.hidden) log.scrollTop = log.scrollHeight;
+}
+
+logsToggle.addEventListener("click", () => setLogsOpen(logsPanel.hidden));
+logsClose.addEventListener("click", () => setLogsOpen(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !logsPanel.hidden) setLogsOpen(false);
+});
+
 /* ----------------------------- DIAGNOSTICS ----------------------------- */
 
 const diagUI = {
@@ -491,6 +546,7 @@ const diagUI = {
   start: $("diagStart"),
   cancel: $("diagCancel"),
   save: $("diagSave"),
+  copy: $("diagCopy"),
   clear: $("diagClear"),
   barWrap: $("diagBarWrap"),
   status: $("diagStatus"),
@@ -506,12 +562,14 @@ function diagWrite(text, cls) {
   diagUI.report.appendChild(span);
   diagUI.report.scrollTop = diagUI.report.scrollHeight;
   diagText += text + "\n";
+  diagUI.copy.disabled = false;
 }
 
 diagUI.form.addEventListener("submit", async (e) => {
   e.preventDefault();
   diagUI.report.textContent = "";
   diagText = "";
+  diagUI.copy.disabled = true;
   diagUI.status.textContent = t("common.running");
   diagUI.barWrap.classList.remove("done");
   diagUI.barWrap.classList.add("running");
@@ -543,9 +601,22 @@ diagUI.cancel.addEventListener("click", () => app().Cancel());
 diagUI.clear.addEventListener("click", () => {
   diagUI.report.textContent = "";
   diagText = "";
+  diagUI.copy.disabled = true;
   diagUI.status.textContent = t("common.ready");
   diagUI.save.disabled = true;
   diagUI.barWrap.classList.remove("running", "done");
+});
+
+diagUI.copy.addEventListener("click", async () => {
+  try {
+    const copied = window.runtime.ClipboardSetText
+      ? await window.runtime.ClipboardSetText(diagText)
+      : await navigator.clipboard.writeText(diagText);
+    if (copied === false) throw new Error();
+    toast(t("diag.copied"));
+  } catch {
+    toast(t("diag.copyFailed"), true);
+  }
 });
 
 diagUI.save.addEventListener("click", async () => {

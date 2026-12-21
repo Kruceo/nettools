@@ -21,12 +21,17 @@
           <button class="tab" data-tab="icmp" role="tab" data-i18n="tabs.icmp">ICMP Discovery</button>
           <button class="tab" data-tab="diag" role="tab" data-i18n="tabs.diag">Diagnostics</button>
         </nav>
-        <div class="lang">
+        <div class="r-side">
           <select id="langSelect" aria-label="Language">
             <option value="en-US">English (US)</option>
             <option value="pt-BR">Português (Brasil)</option>
           </select>
+		  <button type="button" class="icon-button" id="logsToggle" aria-controls="logsPanel" aria-expanded="false">
+			<svg class="ui-icon" aria-hidden="true"><use href="/tabler.svg#terminal" /></svg>
+          <span class="visually-hidden" data-i18n="logs.title">Logs</span>
+        </button>
         </div>
+        
       </header>
 
       <main>
@@ -71,12 +76,8 @@
 
           <div class="split">
             <div class="pane-title">
-              <h2 data-i18n="tcp.logTitle">Attempt log</h2>
-              <span class="counter" id="tcpCounter"></span>
-            </div>
-            <pre class="log" id="tcpLog" aria-live="polite"></pre>
-            <div class="pane-title">
               <h2 data-i18n="tcp.summaryTitle">Summary per host:port</h2>
+              <span class="counter" id="tcpCounter"></span>
             </div>
             <div class="tablewrap">
               <table id="tcpTable">
@@ -149,8 +150,6 @@
                 <tbody></tbody>
               </table>
             </div>
-            <div class="pane-title"><h2 data-i18n="mtr.rawTitle">Raw output</h2></div>
-            <pre class="log short" id="mtrLog" aria-live="polite"></pre>
           </div>
         </section>
 
@@ -204,8 +203,6 @@
                 <tbody></tbody>
               </table>
             </div>
-            <div class="pane-title"><h2 data-i18n="icmp.logTitle">Log</h2></div>
-            <pre class="log short" id="icmpLog" aria-live="polite"></pre>
           </div>
         </section>
 
@@ -246,10 +243,30 @@
           </div>
 
           <div class="split grow">
+            <div class="pane-title report-heading">
+              <h2 data-i18n="diag.reportTitle">Report</h2>
+              <button type="button" class="icon-button" id="diagCopy" disabled>
+                <svg class="ui-icon" aria-hidden="true"><use href="/tabler.svg#copy" /></svg>
+                <span data-i18n="diag.copy">Copy report</span>
+              </button>
+            </div>
             <pre class="report" id="diagReport" aria-live="polite"></pre>
           </div>
         </section>
       </main>
+
+      <aside id="logsPanel" class="logs-panel" aria-labelledby="logsHeading" hidden>
+        <div class="pane-title report-heading">
+          <h2 id="logsHeading" data-i18n="logs.title">Logs</h2>
+          <button type="button" class="icon-button" id="logsClose">
+            <svg class="ui-icon" aria-hidden="true"><use href="/tabler.svg#close" /></svg>
+            <span data-i18n="logs.close">Close</span>
+          </button>
+        </div>
+        <pre class="log" id="tcpLog" tabindex="0"></pre>
+        <pre class="log" id="mtrLog" tabindex="0" hidden></pre>
+        <pre class="log" id="icmpLog" tabindex="0" hidden></pre>
+      </aside>
 
       <div class="toast" id="toast" role="status"></div>
     </div>
