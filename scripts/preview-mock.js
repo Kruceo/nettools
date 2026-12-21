@@ -60,6 +60,12 @@
                 emit("tcp:attempt", {
                   host: "8.8.8.8", port, ok: true, rtt_ms: 11.4 + i, error: "",
                 });
+                // Live rolling totals after each attempt, like the Go side.
+                emit("tcp:update", {
+                  host: "8.8.8.8", port, sent: i + 1, recv: i + 1, loss_pct: 0,
+                  min_ms: 11.4, avg_ms: (11.4 + 11.4 + i) / 2, max_ms: 11.4 + i,
+                  last_error: "",
+                });
               }
               emit("tcp:summary", {
                 host: "8.8.8.8", port, sent: 4, recv: 4, loss_pct: 0,

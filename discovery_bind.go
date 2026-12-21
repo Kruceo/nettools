@@ -94,8 +94,8 @@ type TCPRequest struct {
 }
 
 // StartTCPPing launches the TCP ping. Attempts stream on "tcp:attempt",
-// per-pair summaries on "tcp:summary", progress on "tcp:progress" and
-// completion on "tcp:done".
+// live per-pair totals on "tcp:update", final per-pair summaries on
+// "tcp:summary", progress on "tcp:progress" and completion on "tcp:done".
 func (a *App) StartTCPPing(req TCPRequest) error {
 	ui := i18n.UITexts(i18n.Parse(req.Lang))
 	hosts, ports, err := netx.ParseTCPTargets(req.Hosts, req.Ports)
@@ -134,6 +134,8 @@ func (a *App) StartTCPPing(req TCPRequest) error {
 			Workers:  req.Workers,
 		}, func(at netx.Attempt) {
 			a.emit("tcp:attempt", at)
+		}, func(s netx.Summary) {
+			a.emit("tcp:update", s)
 		}, func(s netx.Summary) {
 			a.emit("tcp:summary", s)
 		}, func(done int) {

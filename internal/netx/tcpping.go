@@ -45,9 +45,11 @@ type TCPConfig struct {
 }
 
 // TCPPing runs count connect attempts against every host:port pair
-// concurrently. Each attempt and the final per-pair summary stream out through
-// the callbacks; progress reports completed pairs.
-func TCPPing(ctx context.Context, cfg TCPConfig, onAttempt func(Attempt), onSummary func(Summary), onProgress func(done int)) error {
+// concurrently. Each attempt streams out through onAttempt, the pair's
+// running totals through onLive after every attempt so the UI can update in
+// real time, the final per-pair summary through onSummary, and progress
+// reports completed pairs.
+func TCPPing(ctx context.Context, cfg TCPConfig, onAttempt func(Attempt), onLive, onSummary func(Summary), onProgress func(done int)) error {
 	hosts := dedup(cfg.Hosts)
 	ports := cfg.Ports
 	if len(hosts) == 0 {
@@ -98,7 +100,7 @@ func TCPPing(ctx context.Context, cfg TCPConfig, onAttempt func(Attempt), onSumm
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			sum := pingPair(ctx, pr.host, pr.port, count, interval, timeout, onAttempt)
+			sum := pingPair(ctx, pr.host, pr.port, count, interval, timeout, onAttempt, onLive)
 			onSummary(sum)
 			mu.Lock()
 			done++
@@ -111,7 +113,7 @@ func TCPPing(ctx context.Context, cfg TCPConfig, onAttempt func(Attempt), onSumm
 	return ctx.Err()
 }
 
-func pingPair(ctx context.Context, host string, port, count int, interval, timeout time.Duration, onAttempt func(Attempt)) Summary {
+func pingPair(ctx context.Context, host string, port, count int, interval, timeout time.Duration, onAttempt func(Attempt), onLive func(Summary)) Summary {
 	sum := Summary{Host: host, Port: port}
 	var rtts []float64
 	for i := 0; i < count; i++ {
@@ -127,6 +129,9 @@ func pingPair(ctx context.Context, host string, port, count int, interval, timeo
 			sum.LastError = a.Error
 		}
 		onAttempt(a)
+		// Stream the pair's running totals so the table fills while the run
+		// is still going instead of only when every attempt finishes.
+		onLive(finalize(sum, rtts))
 		if i < count-1 && interval > 0 {
 			select {
 			case <-ctx.Done():
