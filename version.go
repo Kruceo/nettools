@@ -14,7 +14,7 @@ var (
 	// Falls back to a dev marker when built without ldflags. The build workflow
 	// rewrites this line to the pushed tag, so a plain `wails build` from main
 	// reports the released version too.
-	version = "v1.4.0"
+	version = "v1.5.0"
 
 	// updatesAPI is the GitHub "releases" endpoint polled to learn about newer
 	// versions. The app appends "/latest", so give the collection URL.
